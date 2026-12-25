@@ -57,7 +57,7 @@ describe("the views follow the slice in both directions", () => {
     expect(badgeIn(renderFlow(slice), "cap-review-dossier")).toBe("gap");
     expect(coverageIn(renderPlaybook(SLICE), "pr-review")).toBe("planned");
     expect(coverageIn(renderPlaybook(slice), "pr-review")).toBe("partial");
-    expect(renderReadmeBlock(slice)).toContain("| Implementation review dossier | 3 · Define and Plan | `gap` | PR review, p. 38 | not built |");
+    expect(renderReadmeBlock(slice)).toContain("| The file a reviewer of the code needs | 3 · Define and Plan | `gap` | PR review, p. 38 | not built |");
   });
 
   it("draws one badge per capability with its status, and the legend's three", () => {
@@ -74,12 +74,12 @@ describe("the views follow the slice in both directions", () => {
     expect([...coverage.keys()].sort()).toEqual(["capture-intent", "evals", "feedback-loop", "plan-mode", "pr-review", "requirements-design"]);
     expect(coverage.get("pr-review")).toEqual({ state: "planned", ready: 2, total: 3 });
     expect(coverage.get("feedback-loop")).toEqual({ state: "covered", ready: 2, total: 2 });
-    expect(coverage.get("plan-mode")).toEqual({ state: "covered", ready: 3, total: 3 });
-    expect(coverage.get("requirements-design")).toEqual({ state: "covered", ready: 6, total: 6 });
+    expect(coverage.get("plan-mode")).toEqual({ state: "covered", ready: 4, total: 4 });
+    expect(coverage.get("requirements-design")).toEqual({ state: "covered", ready: 7, total: 7 });
     expect(coverage.get("evals")).toEqual({ state: "planned", ready: 1, total: 2 });
-    expect(coverage.get("capture-intent")).toEqual({ state: "planned", ready: 2, total: 3 });
+    expect(coverage.get("capture-intent")).toEqual({ state: "covered", ready: 2, total: 2 });
     const svg = renderPlaybook(SLICE);
-    expect(textsOf(groupOf(svg, "practice-plan-mode"))).toContain("p. 19–21 · 3 of 3 built");
+    expect(textsOf(groupOf(svg, "practice-plan-mode"))).toContain("p. 19–21 · 4 of 4 built");
     for (const [id, { state }] of coverage) expect(coverageIn(svg, id)).toBe(state);
   });
 
@@ -93,10 +93,34 @@ describe("the views follow the slice in both directions", () => {
       expect(said).toContain(`${own.length} of ${own.length} built`);
       for (const c of own) expect(said).toContain(c.title);
     }
-    expect(textsOf(groupOf(flow, "paired"))).toContain("0 of 5 built");
+    expect(textsOf(groupOf(flow, "paired"))).toContain("0 of 4 built");
     const none = copy();
     none.capabilities = none.capabilities.filter((c) => c.stage !== "paired");
     expect(groupOf(renderFlow(none), "paired")).toBe("");
+  });
+
+  it("says under each open capability what is still missing, in both views and in the README", () => {
+    const slice = copy();
+    Object.assign(cap(slice, "review-dossier"), { status: "gap", gap: "Nobody wrote it." });
+    const [flow, playbook, readme] = [renderFlow(slice), renderPlaybook(slice), renderReadmeBlock(slice)];
+    const open = slice.capabilities.filter((c) => c.status !== "ready");
+    expect(open).toHaveLength(5);
+    for (const c of open) {
+      const reason = c.status === "gap" ? c.gap : c.missing;
+      for (const svg of [flow, ...(c.practice ? [playbook] : [])]) expect(textsOf(groupOf(svg, `cap-${c.id}`)).join(" ")).toBe(`${c.status} ${c.title} ${reason}`);
+      expect(flow.match(/<desc id="d">([^<]*)</)[1]).toContain(reason);
+      expect(readme).toContain(`| ${reason}`);
+    }
+    const built = slice.capabilities.filter((c) => c.status === "ready");
+    for (const c of built) expect(textsOf(groupOf(flow, `cap-${c.id}`)).join(" ")).toBe(`ready ${c.title}`);
+  });
+
+  it("counts the stages and the practices, and types neither number", () => {
+    const slice = copy();
+    slice.stages.pop();
+    slice.practices.pop();
+    expect(textsOf(renderFlow(slice)).join(" ")).toContain("2 stages, one request.");
+    expect(textsOf(renderPlaybook(slice)).join(" ")).toContain("names 11 practices");
   });
 
   it("shows how the stages work, not the history of their runs", () => {

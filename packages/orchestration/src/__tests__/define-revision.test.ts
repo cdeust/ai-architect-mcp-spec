@@ -1246,6 +1246,7 @@ describe("hosted Define from an accepted intent", () => {
     expect(readHostedDefineReview(state, "delivery")).not.toHaveProperty("error");
   });
 
+  // spec-slice: hosted-repair
   it("stops after two revisions, with the report of each review, and serves no Define", () => {
     let revision = 0;
     const draft: Script["draft"] = (section, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>")

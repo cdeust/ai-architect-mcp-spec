@@ -1,5 +1,8 @@
 {
   "version": 1,
+  "facts": {
+    "hosted_revisions": { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS" }
+  },
   "playbook": {
     "title": "The AI-Native SDLC Playbook",
     "pdf": "https://assets.claude.com/5f640b0ae71b855ddd9989d43952da707f62866f.pdf",
@@ -48,7 +51,8 @@
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
-      "text": "Spec reads the request and asks you what it leaves open.",
+      "runs": ["banner", "preflight", "context_detection", "input_analysis", "feasibility_gate", "clarification"],
+      "text": "Spec reads the request, has Codebase read your code when you name a folder, and asks you what is left open.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
         "says": [
@@ -58,7 +62,8 @@
         ]
       } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
-      "text": "Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding; hosted, the drafter repairs them, twice at most.",
+      "runs": ["budget", "section_generation", "jira_generation", "file_export", "self_check"],
+      "text": "The PRD says what to build. Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding. A hosted run, a job on GitHub, asks nobody: the drafter repairs them, {hosted_revisions:times} at most.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
         "says": [
@@ -67,7 +72,8 @@
         ]
       } },
     { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
-      "text": "You accept the Define, the reviewed specification. One model drafts the Plan from it, and a second one reviews that Plan.",
+      "runs": ["implementation_gate", "finalize"],
+      "text": "You accept the Define, the reviewed specification. From it, one model drafts the Plan, the changes to make, and another one reviews it.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/planning-host.ts",
         "says": [
@@ -78,8 +84,8 @@
   ],
   "architect_os": {
     "repository": "cdeust/architect-os",
-    "commit": "39c87fb301584d6d660a78f45f85ac81c1385b70",
-    "note": "Spec's three stages run inside station 3 of docs/diagrams/three-repositories.svg. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so no status of theirs is given here."
+    "commit": "650bb763231934207a42689673bb3734f39c406b",
+    "note": "Spec's stages run inside the station of Spec in the picture the repositories share. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so no status of theirs is given here. What the paired rows say is missing was read in architect-os at this commit:"
   },
   "capabilities": [
     {
@@ -91,7 +97,31 @@
         "mentions": "clarifications" }]
     },
     {
-      "id": "intent-artifact", "stage": "define-plan", "title": "Export private intent.md with PRD",
+      "id": "request-grounding", "stage": "analyse", "title": "The request placed in the graph of your code",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/input-analysis.ts", "symbol": "tool_name: \"prepare_prd_input\"," }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/runner.test.ts",
+        "title": "input_analysis: prepare_prd_input result stores grounding then advances to clarification compose",
+        "mentions": "codebase_grounding" }]
+    },
+    {
+      "id": "section-feedback", "stage": "verify", "title": "Drafts checked by rules, then retried",
+      "status": "ready", "practice": "feedback-loop", "page": 31,
+      "code": [{ "path": "packages/orchestration/src/handlers/section-generation.ts", "symbol": "prior_violations" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/handler-injection.test.ts",
+        "title": "retries on validation failure and increments attempt",
+        "mentions": "last_violations" }]
+    },
+    {
+      "id": "portable-verifier", "stage": "verify", "title": "The same checks, offered as tools",
+      "status": "ready", "practice": "feedback-loop", "page": 32,
+      "code": [{ "path": "packages/mcp-server/src/validation-tools.ts", "symbol": "validate_prd_document" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/validation-response-budget.test.ts",
+        "title": "validate_prd_document pages the report of a whole document",
+        "mentions": "validate_prd_document" }]
+    },
+    {
+      "id": "intent-artifact", "stage": "verify", "title": "The accepted intent, written beside the PRD",
       "status": "ready", "practice": "capture-intent", "page": 12,
       "code": [
         { "path": "packages/orchestration/src/intent-artifact.ts", "symbol": "renderIntentArtifact" },
@@ -107,28 +137,20 @@
       ]
     },
     {
-      "id": "codebase-grounding", "stage": "analyse", "title": "Optional codebase graph, advisory",
+      "id": "write-receipts", "stage": "verify", "title": "Files written against a receipt",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "file_written" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/write-file-integrity-stdio.test.ts",
+        "title": "reads a write back in pages, checks it, and has its file_written accepted only with the digest of its content",
+        "mentions": "file_written" }]
+    },
+    {
+      "id": "codebase-grounding", "stage": "verify", "title": "The PRD compared with the graph of the code, as advice",
       "status": "ready", "practice": "requirements-design", "page": 16,
       "code": [{ "path": "packages/orchestration/src/handlers/self-check-prd-validation.ts", "symbol": "validate_prd_against_graph" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-prd-validation.test.ts",
         "title": "validation failure is advisory — self-check still completes, no report attached",
         "mentions": "validate_prd_against_graph" }]
-    },
-    {
-      "id": "section-feedback", "stage": "verify", "title": "Drafts checked by rules, then retried",
-      "status": "ready", "practice": "feedback-loop", "page": 31,
-      "code": [{ "path": "packages/orchestration/src/handlers/section-generation.ts", "symbol": "prior_violations" }],
-      "tests": [{ "path": "packages/orchestration/src/__tests__/handler-injection.test.ts",
-        "title": "retries on validation failure and increments attempt",
-        "mentions": "last_violations" }]
-    },
-    {
-      "id": "portable-verifier", "stage": "verify", "title": "Portable verifier tools",
-      "status": "ready", "practice": "feedback-loop", "page": 32,
-      "code": [{ "path": "packages/mcp-server/src/validation-tools.ts", "symbol": "validate_prd_document" }],
-      "tests": [{ "path": "packages/mcp-server/src/__tests__/validation-response-budget.test.ts",
-        "title": "validate_prd_document pages the report of a whole document",
-        "mentions": "validate_prd_document" }]
     },
     {
       "id": "claim-judges", "stage": "verify", "title": "Claims judged by a panel of judges",
@@ -147,7 +169,7 @@
         "mentions": "reviewSemanticCoverage" }]
     },
     {
-      "id": "finding-revision", "stage": "verify", "title": "Operator answers each finding (D5)",
+      "id": "finding-revision", "stage": "verify", "title": "Each finding of the review put to you",
       "status": "ready", "practice": "requirements-design", "page": 16,
       "code": [{ "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/define-revision.test.ts",
@@ -158,7 +180,23 @@
           "mentions": "REPAIR_FROM_REVIEW" }]
     },
     {
-      "id": "policy-skills", "stage": "verify", "title": "Organization policies applied as skills",
+      "id": "hosted-repair", "stage": "verify", "title": "Hosted, a refused Define repaired and judged again",
+      "status": "ready", "practice": "requirements-design", "page": 16,
+      "code": [{ "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/define-revision.test.ts",
+        "title": "stops after two revisions, with the report of each review, and serves no Define",
+        "mentions": "HOSTED_REVISIONS" }]
+    },
+    {
+      "id": "judge-reply-retry", "stage": "verify", "title": "A judge asked again when its reply cannot be read",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/self-check-replies.ts", "symbol": "judge_reply_unreadable" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/judge-replies.test.ts",
+        "title": "stops by name when the reply still cannot be read: no finding, no question, no revision",
+        "mentions": "judge_reply_unreadable" }]
+    },
+    {
+      "id": "policy-skills", "stage": "verify", "title": "The policies of your organization applied",
       "status": "ready", "practice": "requirements-design", "page": 15,
       "code": [{ "path": "packages/orchestration/src/policy-skills.ts", "symbol": "policyProof" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/plan-review-run.test.ts",
@@ -166,7 +204,7 @@
         "mentions": "policyProof" }]
     },
     {
-      "id": "model-evals", "stage": "verify", "title": "Prompt eval harness and pass-rate gate",
+      "id": "model-evals", "stage": "verify", "title": "Tests of the prompts, with a pass mark",
       "status": "ready", "practice": "evals", "page": 34,
       "code": [
         { "path": "packages/benchmark/src/real-run/eval-gate.ts", "symbol": "evaluateSuite" },
@@ -180,7 +218,7 @@
       ]
     },
     {
-      "id": "define-handoff", "stage": "define-plan", "title": "Define handoff, validated",
+      "id": "define-handoff", "stage": "define-plan", "title": "The Define handed over in a checked format",
       "status": "ready", "practice": "requirements-design", "page": 16,
       "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "define_handoff_v1" }],
       "tests": [{ "path": "packages/mcp-server/src/__tests__/define-boundary-stdio.test.ts",
@@ -188,7 +226,7 @@
         "mentions": "define_handoff_v1" }]
     },
     {
-      "id": "define-acceptance", "stage": "define-plan", "title": "Operator accepts the Define",
+      "id": "define-acceptance", "stage": "define-plan", "title": "The Define accepted by you",
       "status": "ready", "practice": "requirements-design", "page": 15,
       "code": [{ "path": "packages/orchestration/src/define-acceptance.ts", "symbol": "DEFINE_ACCEPTANCE_QUESTION" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/define-acceptance.test.ts",
@@ -196,7 +234,15 @@
         "mentions": "accepted_define" }]
     },
     {
-      "id": "plan-proposal", "stage": "define-plan", "title": "Step proposal bound by SHA-256",
+      "id": "hosted-plan", "stage": "define-plan", "title": "Hosted, a Plan started from a reviewed Define",
+      "status": "ready", "practice": "plan-mode", "page": 20,
+      "code": [{ "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "reviewed_define_v1" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/planning-surface.test.ts",
+        "title": "starts a fresh Plan with only the exact hosted files and independently reviews that Plan",
+        "mentions": "reviewed_define_v1" }]
+    },
+    {
+      "id": "plan-proposal", "stage": "define-plan", "title": "The Plan tied to its Define by SHA-256",
       "status": "ready", "practice": "plan-mode", "page": 20,
       "code": [{ "path": "packages/orchestration/src/verified-plan.ts", "symbol": "buildVerifiedPlan" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/verified-plan.test.ts",
@@ -204,7 +250,7 @@
         "mentions": "buildVerifiedPlan" }]
     },
     {
-      "id": "plan-review", "stage": "define-plan", "title": "Plan reviewed by a second model",
+      "id": "plan-review", "stage": "define-plan", "title": "The Plan reviewed by another model",
       "status": "ready", "practice": "plan-mode", "page": 19,
       "code": [{ "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "reviewPlan" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/reviewed-plan.test.ts",
@@ -212,7 +258,7 @@
         "mentions": "plan_sha256" }]
     },
     {
-      "id": "plan-files-risks", "stage": "define-plan", "title": "Plan names its files and risks",
+      "id": "plan-files-risks", "stage": "define-plan", "title": "The Plan names its files and risks",
       "status": "ready", "practice": "plan-mode", "page": 19,
       "code": [{ "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "PLAN_NAMING_RULES" }],
       "tests": [
@@ -225,15 +271,7 @@
       ]
     },
     {
-      "id": "write-receipts", "stage": "define-plan", "title": "Exports written against a receipt",
-      "status": "ready",
-      "code": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "file_written" }],
-      "tests": [{ "path": "packages/mcp-server/src/__tests__/write-file-integrity-stdio.test.ts",
-        "title": "reads a write back in pages, checks it, and has its file_written accepted only with the digest of its content",
-        "mentions": "file_written" }]
-    },
-    {
-      "id": "review-dossier", "stage": "define-plan", "title": "Implementation review dossier",
+      "id": "review-dossier", "stage": "define-plan", "title": "The file a reviewer of the code needs",
       "status": "ready", "practice": "pr-review", "page": 38,
       "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "implementation_review_v1" }],
       "tests": [{ "path": "packages/mcp-server/src/__tests__/define-boundary-stdio.test.ts",
@@ -241,7 +279,7 @@
         "mentions": "implementation_review_v1" }]
     },
     {
-      "id": "verdict-return", "stage": "define-plan", "title": "Read supplied verdict projection",
+      "id": "verdict-return", "stage": "define-plan", "title": "Verdicts on the built code, read back",
       "status": "ready", "practice": "pr-review", "page": 38,
       "code": [
         { "path": "packages/orchestration/src/implementation-review.ts", "symbol": "projectAcceptanceVerdicts" },
@@ -257,24 +295,24 @@
       ]
     },
     {
-      "id": "verdict-return-host", "stage": "paired", "title": "Architect OS returns its step record",
-      "status": "next", "practice": "pr-review", "page": 38, "roadmap": "P-1"
+      "id": "verdict-return-host", "stage": "paired", "title": "The verdicts of architect-os sent to Spec",
+      "status": "next", "practice": "pr-review", "page": 38, "roadmap": "P-1",
+      "missing": "architect-os does not write its verdicts yet where Spec reads them."
     },
     {
-      "id": "spec-release", "stage": "paired", "title": "A release that pins the planning surface",
-      "status": "next", "roadmap": "P-2"
+      "id": "spec-release", "stage": "paired", "title": "A release that holds the whole planning run",
+      "status": "next", "roadmap": "P-2",
+      "missing": "The latest release is older than the review of the Plan, so architect-os takes Spec from a commit."
     },
     {
-      "id": "gated-live-run", "stage": "paired", "title": "A live paired run with a gate and CI",
-      "status": "next", "roadmap": "P-3"
+      "id": "gated-live-run", "stage": "paired", "title": "A real request carried through to a merge",
+      "status": "next", "roadmap": "P-3",
+      "missing": "Real runs have given a Define and a Plan; none has passed the tests on GitHub and been merged yet."
     },
     {
-      "id": "intent-publish-host", "stage": "paired", "title": "Host publishes shared intent.md",
-      "status": "next", "practice": "capture-intent", "page": 12, "roadmap": "P-4"
-    },
-    {
-      "id": "model-evals-live", "stage": "paired", "title": "Live model eval run in CI with API key",
-      "status": "next", "practice": "evals", "page": 34, "roadmap": "P-5"
+      "id": "model-evals-live", "stage": "paired", "title": "Tests of the prompts with real models",
+      "status": "next", "practice": "evals", "page": 34, "roadmap": "P-5",
+      "missing": "Every nightly run with real models ended red, and they are switched off."
     }
   ],
   "live_runs": [
@@ -291,6 +329,13 @@
         "path": "docs/design/journal/233.md" },
       "exercised": ["scope-review", "define-handoff", "plan-proposal", "plan-review", "plan-files-risks"],
       "not_exercised": "Real Claude subscription sessions ran plan:spec through plan prepare and plan summary, and the files and risks of the drafted Plan reached the approval screen. No Plan approval, Step, Deliver, host gate or hosted CI ran, no codebase graph, and no review dossier was read. The later local replay (architect-os journal 244) used scripted model replies."
+    },
+    {
+      "id": "architect-os#372 and #373", "date": "2026-12-21", "spec_commit": "a7277de4b8d29b7f2c144cf9e0108f15bc9dc934",
+      "record": { "repository": "cdeust/architect-os", "commit": "650bb763231934207a42689673bb3734f39c406b",
+        "path": "docs/design/journal/397.md" },
+      "exercised": ["scope-review", "define-handoff", "hosted-plan", "plan-proposal", "plan-review"],
+      "not_exercised": "Hosted jobs of architect-os published the Define (#372) and the Plan (#373) of one intent, and both were merged. The Build that followed was refused by its review, so there was no delivery, no gate and no CI, and no review dossier was read."
     }
   ]
 }

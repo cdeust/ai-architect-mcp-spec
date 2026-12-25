@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Pictures that the code holds to
+
+- **A fifth view, "How does a change get into main?"** (`docs/diagrams/spec-change.svg`, shown under Contribute): the proof with Rattle, the test on Linux and macOS, the review by parts, the robot that merges, and what is tested after the merge. Nothing drew it.
+- **No number of a picture is typed.** A sentence of `spec-slice.json`, `spec-structure.json` or `spec-change.json` takes it by name (`{attempts}`, `{plan_revisions:times}`), and the `facts` of the file say which constant of the code gives it (`scripts/diagrams/code-facts.mjs`). The generator reads it there. It refuses a constant that is gone (`FACT_NOT_READ`), a fact that no sentence uses, and a number written by hand, in digits or in words (`FACT_TYPED_BY_HAND`). A constant that changes makes the committed picture stale, and the gate says so.
+- **The lists of the change view are read from what runs.** It is refused when a workflow has a job it does not name (`CHANGE_JOBS_DIFFER`), or when the workflows, the checks of `delivery-gate.json`, the jobs a merge requires or the workflows that wake the resolver are not the ones it draws. The structure view draws the proved programs and is refused when `rattle/tables.tsv` holds others (`STRUCTURE_PROOFS_DIFFER`).
+- **A picture names the line of code it is read from.** A source named a word, and any place that held the word answered for it, a comment too. Now the line must stand once, outside a comment, in the job the source names (`scripts/diagrams/code-line.mjs`, `STRUCTURE_SYMBOL_ABSENT`, `STRUCTURE_SYMBOL_TWICE`). What holds a merge is read from the table `HOLDS` of the resolver (`CHANGE_HOLDS_DIFFER`), and what a version waits for before its tag from the workflow (`CHANGE_LAST_DIFFERS`). `scripts/diagrams/moved-code.test.mjs` holds one broken copy of the code for each of these facts, and sees it refused.
+- **A run is drawn in the order the code runs it**, from its first stage to its last, read from the handler of each stage (`scripts/diagrams/run-order.mjs`, `STRUCTURE_ORDER_DIFFERS`, `SLICE_RUN_ORDER_DIFFERS`). The picture began at the drafts: it now also shows what is looked at first, the questions put to you, the tickets for Jira and the report. A capability stands in the stage that runs its code (`CAPABILITY_OUTSIDE_ITS_STAGE`); three of them did not.
+- **What the server may start is followed from its first file**, through every import (`STRUCTURE_REACH_DIFFERS`). It may start git, and the compiler of TypeScript when a claim comes with code to check: the picture of a run did not say so.
+- **The package view shows the ways to start the server**, with the tools each one offers and the hosts whose manifest asks for it.
+- **An open row says what is missing**, in the pictures and in the README, not only `next` (`NEXT_WITHOUT_REASON`).
+- **What was false or missing and is corrected.** The shared `intent.md` was still announced as next: architect-os publishes it since 20 December (roadmap P-4, closed). The nightly tests of the prompts waited for a first run: they ran, ended red and are switched off (P-5). The repairs of a hosted Define, the second question to a judge whose reply cannot be read, and the hosted Plan were built and had no row.
+
 ### The Claude reviews read a pull request of any size, from the files of `main`
 
 - **A pull request no longer changes its own review.** It only starts `claude-review-request.yml`, which holds nothing. Both reviews run on `workflow_run`, from the files of `main`.

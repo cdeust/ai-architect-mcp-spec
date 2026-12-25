@@ -8,31 +8,54 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SLICE_PATH, fileRepo } from "./spec-diagrams.mjs";
 import { validateSlice } from "./slice-model.mjs";
-import { ACTIONS_PATH, STRUCTURE_PATH, runSteps } from "./structure-model.mjs";
+import { withFacts } from "./code-facts.mjs";
+import { CHANGE_PATH, GATE_CHECKS_PATH, HOLDS_PATH, REQUIRED_PATH, WORKFLOWS, stepWorkflows } from "./change-model.mjs";
+import { ACTIONS_PATH, STRUCTURE_PATH, runSteps, servedFiles } from "./structure-model.mjs";
 import { DIGEST_PATH, SHARED_FILES } from "./shared-data.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const REPO = fileRepo(ROOT);
-export const SLICE = JSON.parse(REPO.read(SLICE_PATH));
-export const STRUCTURE = JSON.parse(REPO.read(STRUCTURE_PATH));
+/** A source as it is written, its sentences still holding the names of their numbers: what a test breaks to give the generator a file. */
+export const source = (path) => JSON.parse(REPO.read(path));
+/** The sources as the views draw them, the numbers of the code in place. */
+export const SLICE = withFacts(source(SLICE_PATH), REPO).value;
+export const STRUCTURE = withFacts(source(STRUCTURE_PATH), REPO).value;
+export const CHANGE = withFacts(source(CHANGE_PATH), REPO).value;
+/** The files the numbers of a source are read in. */
+const factFiles = (path) => Object.values(source(path).facts).flatMap((fact) => (fact.path ? [fact.path] : []));
 
-/** What the structure views read: their file, each package manifest, and the files that ground a step, a draft or an example. */
+/** What the structure views read: their file, each package manifest, every file the server runs, what starts it, and the files that ground a step, a draft or an example. */
 const STRUCTURE_SOURCES = [
-  STRUCTURE_PATH, ACTIONS_PATH,
-  ...REPO.list("packages").filter((path) => /^packages\/[^/]+\/package\.json$/.test(path)),
+  STRUCTURE_PATH, ACTIONS_PATH, STRUCTURE.architecture.proofs.path, ...factFiles(STRUCTURE_PATH),
+  ...REPO.list("packages").filter((path) => /^packages\/[^/]+\/package\.json$/.test(path)), ...servedFiles(REPO).keys(),
+  STRUCTURE.architecture.starts.path, ...STRUCTURE.architecture.starts.profiles.flatMap(({ hosts = [] }) => hosts.map(([, manifest]) => manifest)),
   ...STRUCTURE.architecture.layers.flatMap((layer) => (layer.draft ? [layer.draft.path] : [])),
   ...runSteps(STRUCTURE.run).flatMap((step) => [...step.code.map((entry) => entry.path), ...(step.example ? [step.example.path] : [])]),
 ];
+/** What the view of a change reads: its file, every workflow, the checks of the gate, what a merge requires, what holds it and the files that ground a step. */
+const CHANGE_SOURCES = [
+  CHANGE_PATH, GATE_CHECKS_PATH, REQUIRED_PATH, HOLDS_PATH, ...REPO.list(WORKFLOWS), ...factFiles(CHANGE_PATH),
+  ...CHANGE.steps.flatMap((step) => [...stepWorkflows(step), ...step.code.map((entry) => entry.path)]),
+  ...CHANGE.beside.code.map((entry) => entry.path),
+];
 /** Every file the generator needs beside the slice, its evidence and the README. */
 export const SOURCES = [
-  DIGEST_PATH, ...SHARED_FILES.map((name) => `docs/diagrams/${name}`), ...STRUCTURE_SOURCES,
+  DIGEST_PATH, ...SHARED_FILES.map((name) => `docs/diagrams/${name}`), ...STRUCTURE_SOURCES, ...CHANGE_SOURCES, ...factFiles(SLICE_PATH),
   ...SLICE.stages.map((stage) => stage.example.path),
 ];
 
 export const copy = () => structuredClone(SLICE);
 export const cap = (slice, id) => slice.capabilities.find((each) => each.id === id);
+/** Where the slice holds the capability `id`, as an error names it. */
+export const at = (id) => `capabilities[${SLICE.capabilities.findIndex((each) => each.id === id)}]`;
 /** The repository with some files replaced (a string) or removed (undefined). */
 export const overlay = (files) => ({ read: (path) => (path in files ? files[path] : REPO.read(path)), list: (dir) => REPO.list(dir) });
+/** The repository with one replacement in one file, which must hold the text exactly once. */
+export function replaced(path, from, to) {
+  const parts = REPO.read(path).split(from);
+  if (parts.length !== 2) throw new Error(`${path} holds ${parts.length - 1} times: ${from}`);
+  return overlay({ [path]: parts.join(to) });
+}
 export const vitestImports = 'import { describe, it, test } from "vitest";\n';
 /** The marker a test carries for the capability `id`, built so no file of these tests carries one itself. */
 export const mark = (id) => ["spec-slice", id].join(": ");

@@ -374,8 +374,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   (`scripts/rattle_record.py stands`, which reads that from a proved table), so a
   decision whose proof fails, is left out or is of another commit is a red gate
   ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
-  `gate-macos` (macOS 26) stays one job that runs the whole gate, as
-  architect-os keeps its own. On Linux the jobs that run a sandbox install
+  `gate-macos` (macOS 26) stays one job that runs every check, as
+  architect-os keeps its own; the mutants are the work of Linux alone. On Linux the jobs that run a sandbox install
   bubblewrap, socat and ripgrep from the Ubuntu archive and allow
   unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
   does; PyYAML comes from a place outside the home on both systems, for the

@@ -4,9 +4,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
 import { entryPractices, validateSlice, vitestProjects } from "./slice-model.mjs";
-import { REPO, SLICE, cap, codes, copy, overlay } from "./test-support.mjs";
+import { REPO, SLICE, at, cap, codes, copy, overlay } from "./test-support.mjs";
 
 // Figure 3 of the playbook (p. 9, "The play dependency graph"), read from the PDF
 // whose SHA-256 the slice records, and cross-checked against each play's
@@ -31,7 +31,7 @@ describe("the committed slice", () => {
   it("holds, and every view equals what it gives", () => {
     const { errors, views } = generate(REPO);
     expect(errors).toEqual([]);
-    expect([...views.keys()]).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH]);
+    expect([...views.keys()]).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, README_PATH]);
     expect(staleViews(REPO, views)).toEqual([]);
   });
 
@@ -53,8 +53,8 @@ const HEX64 = "a".repeat(64);
 describe("a broken copy of the slice is refused by name and place", () => {
   const cases = [
     ["an unknown top key", (s) => { s.extra = 1; }, "SLICE_UNKNOWN_KEY", "slice.extra"],
-    ["a coverage typed by hand", (s) => { cap(s, "plan-review").coverage = "covered"; }, "SLICE_UNKNOWN_KEY", "capabilities[13].coverage"],
-    ["a status outside the list", (s) => { cap(s, "plan-review").status = "done"; }, "SLICE_BAD_STATUS", "capabilities[13]"],
+    ["a coverage typed by hand", (s) => { cap(s, "plan-review").coverage = "covered"; }, "SLICE_UNKNOWN_KEY", `${at("plan-review")}.coverage`],
+    ["a status outside the list", (s) => { cap(s, "plan-review").status = "done"; }, "SLICE_BAD_STATUS", at("plan-review")],
     ["another version", (s) => { s.version = 2; }, "SLICE_BAD_VERSION", "version"],
     ["practices that are not a list", (s) => { s.practices = {}; }, "SLICE_NOT_LIST", "practices"],
     ["live runs that are not a list", (s) => { s.live_runs = null; }, "SLICE_NOT_LIST", "live_runs"],
@@ -66,10 +66,10 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a null architect-os", (s) => { s.architect_os = null; }, "SLICE_NOT_OBJECT", "architect_os"],
     ["a null capability", (s) => { s.capabilities.push(null); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
     ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
-    ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[13].code[1]"],
-    ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[13].tests[1]"],
+    ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", `${at("plan-review")}.code[1]`],
+    ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", `${at("plan-review")}.tests[1]`],
     ["a null absence probe", (s) => { s.capabilities.push({ id: "synthetic-gap", stage: "verify", title: "Synthetic missing capability", status: "gap", practice: "evals", page: 34, gap: "missing", absent: [null] }); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}].absent[0]`],
-    ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[2]"],
+    ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", `live_runs[${SLICE.live_runs.length}]`],
     ["a null live record", (s) => { s.live_runs[0].record = null; }, "SLICE_NOT_OBJECT", "live_runs[0].record"],
     ["a playbook hash that is not SHA-256", (s) => { s.playbook.sha256 = "af28"; }, "SLICE_BAD_SHA256", "playbook.sha256"],
     ["a playbook hash with a prefix", (s) => { s.playbook.sha256 = `x${HEX64}`; }, "SLICE_BAD_SHA256", "playbook.sha256"],
@@ -111,19 +111,19 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["an architect-os commit with a suffix", (s) => { s.architect_os.commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "architect_os.commit"],
     ["architect-os without its note", (s) => { s.architect_os.note = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
     ["architect-os without its repository", (s) => { s.architect_os.repository = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
-    ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT", "capabilities[13]"],
-    ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT", "capabilities[13]"],
-    ["a capability id with a quote", (s) => { cap(s, "plan-review").id = 'plan"review'; }, "SLICE_BAD_ID", "capabilities[13]"],
-    ["a capability id with a trailing dash", (s) => { cap(s, "plan-review").id = "plan-"; }, "SLICE_BAD_ID", "capabilities[13]"],
-    ["a capability id in capitals", (s) => { cap(s, "plan-review").id = "Plan-review"; }, "SLICE_BAD_ID", "capabilities[13]"],
-    ["a code path with a parenthesis", (s) => { cap(s, "plan-review").code[0].path = "a)b.ts"; }, "SLICE_BAD_PATH", "capabilities[13].code[0]"],
-    ["a test path with a space", (s) => { cap(s, "plan-review").tests[0].path = "a b.test.ts"; }, "SLICE_BAD_PATH", "capabilities[13].tests[0]"],
-    ["a code path with a prefix outside the set", (s) => { cap(s, "plan-review").code[0].path = " packages/x.ts"; }, "SLICE_BAD_PATH", "capabilities[13].code[0]"],
-    ["a code path with a suffix outside the set", (s) => { cap(s, "plan-review").code[0].path = "packages/x.ts)"; }, "SLICE_BAD_PATH", "capabilities[13].code[0]"],
+    ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT", at("plan-review")],
+    ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT", at("plan-review")],
+    ["a capability id with a quote", (s) => { cap(s, "plan-review").id = 'plan"review'; }, "SLICE_BAD_ID", at("plan-review")],
+    ["a capability id with a trailing dash", (s) => { cap(s, "plan-review").id = "plan-"; }, "SLICE_BAD_ID", at("plan-review")],
+    ["a capability id in capitals", (s) => { cap(s, "plan-review").id = "Plan-review"; }, "SLICE_BAD_ID", at("plan-review")],
+    ["a code path with a parenthesis", (s) => { cap(s, "plan-review").code[0].path = "a)b.ts"; }, "SLICE_BAD_PATH", `${at("plan-review")}.code[0]`],
+    ["a test path with a space", (s) => { cap(s, "plan-review").tests[0].path = "a b.test.ts"; }, "SLICE_BAD_PATH", `${at("plan-review")}.tests[0]`],
+    ["a code path with a prefix outside the set", (s) => { cap(s, "plan-review").code[0].path = " packages/x.ts"; }, "SLICE_BAD_PATH", `${at("plan-review")}.code[0]`],
+    ["a code path with a suffix outside the set", (s) => { cap(s, "plan-review").code[0].path = "packages/x.ts)"; }, "SLICE_BAD_PATH", `${at("plan-review")}.code[0]`],
     ["a live record path that leaves its link", (s) => { s.live_runs[0].record.path = "a) b"; }, "SLICE_BAD_PATH", "live_runs[0].record"],
     ["a live record repository that leaves its link", (s) => { s.live_runs[0].record.repository = "x)"; }, "SLICE_BAD_PATH", "live_runs[0].record"],
-    ["a roadmap id that is not an id", (s) => { cap(s, "verdict-return-host").roadmap = "**P-1**"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[18]"],
-    ["a roadmap id with a suffix", (s) => { cap(s, "verdict-return-host").roadmap = "P-1x"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[18]"],
+    ["a roadmap id that is not an id", (s) => { cap(s, "verdict-return-host").roadmap = "**P-1**"; }, "NEXT_WITHOUT_ROADMAP", at("verdict-return-host")],
+    ["a roadmap id with a suffix", (s) => { cap(s, "verdict-return-host").roadmap = "P-1x"; }, "NEXT_WITHOUT_ROADMAP", at("verdict-return-host")],
   ];
   it.each(cases)("%s", (_name, breakIt, code, where) => {
     const slice = copy();

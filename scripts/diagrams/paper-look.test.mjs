@@ -1,16 +1,17 @@
 /**
- * Each of the four views holds only what the paper look admits, at the scale a
+ * Each view holds only what the paper look admits, at the scale a
  * phone shows: its elements, its colours, its roles, its opening, and a status
  * word nowhere but in its badge.
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, FLOW_PATH, PLAYBOOK_PATH, RUN_PATH, SLICE_PATH } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, RUN_PATH, SLICE_PATH } from "./spec-diagrams.mjs";
+import { CHANGE_PATH } from "./change-model.mjs";
 import { STRUCTURE_PATH } from "./structure-model.mjs";
 import { LOOK } from "./svg-kit.mjs";
 import { REPO, textsOf } from "./test-support.mjs";
 
-const VIEWS = [[FLOW_PATH, SLICE_PATH], [PLAYBOOK_PATH, SLICE_PATH], [ARCHITECTURE_PATH, STRUCTURE_PATH], [RUN_PATH, STRUCTURE_PATH]]
+const VIEWS = [[FLOW_PATH, SLICE_PATH], [PLAYBOOK_PATH, SLICE_PATH], [ARCHITECTURE_PATH, STRUCTURE_PATH], [RUN_PATH, STRUCTURE_PATH], [CHANGE_VIEW_PATH, CHANGE_PATH]]
   .map(([path, source]) => [path, REPO.read(path), source]);
 const attributesOf = (written) => Object.fromEntries([...written.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
 /** Every colour the look names: its palette and the strokes, washes and words of its statuses. */
