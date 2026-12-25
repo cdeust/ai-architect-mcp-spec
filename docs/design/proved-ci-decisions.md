@@ -525,10 +525,14 @@ that branch may have moved since, or have a new pull request. A run that is star
 pull request alone, whichever woke it (the section `turn` of `gate_run`: `what_it_merged_comes_alone`,
 `none_that_is_open_is_left_out`).
 
-The machine sends each line to GitHub as it comes, so what an attempt wrote is missing only when that machine
-was lost, or its job cancelled, while its step `Resolve protected merge` ran. The time says the rest then, and
-for no other attempt: one whose step ended, killed or not, had named what it asked for, and one that no
-machine took, or whose step never began, asked for nothing. GitHub can also leave the steps of a job out. When
+The machine sends each line to GitHub as it comes, so what an attempt wrote is missing when that machine
+was lost, or its job cancelled, while its step `Resolve protected merge` ran. The time says the rest then. A
+machine also sends the first ten notices of a step and no later one, and each merge that GitHub refused is two:
+an attempt that has as many is read by its times too. One that was killed after five refusals, while GitHub
+made the merge of a sixth, left that merge without a test. If GitHub made it only after the job had ended,
+nothing names it, and a person starts its last gate again. The time is read for
+no other attempt: one of fewer notices whose step ended, killed or not, had named what it asked for, and one that
+no machine took, or whose step never began, asked for nothing. GitHub can also leave the steps of a job out. When
 a machine had it, nobody knows where it stopped, so the time is asked about too. The job that merges is alone in its
 group once a machine has it, so what `main` got by the merge of a job (`merged_by`) while that job ran, it
 merged, or GitHub made late what another run had asked for. The first answer took both for its own, tested
@@ -804,7 +808,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Which pull request a gate ran for | GitHub's record of the run: the number in the `ref` of each workflow that it called, when each was taken from the commit of the run | The facts `names_one` and `same_number` of `gate_run` |
 | Whether the run that woke the resolver ended, and at which attempt | The event, which says it. An answer of GitHub that says less is refused (`AfterItsEnd` of `github_rest.py`) | That a merge which waits, waits for an end that is to come |
 | Whether a pull request was merged, may merge, or was refused, and whether GitHub answered | The record of the pull request, then what GitHub said to the request to merge: a refusal of it is an answer, and any other failure is none, nor is a merge in progress (`tried` of `resolver.py`, `request` of `github_rest.py`) | The facts of `tried` of `gate_run` |
-| Whether a pull request was merged by an earlier attempt of this run | What the job of that attempt wrote: the number of each one whose merge it asked for, and of those that GitHub refused. For an attempt whose step was cut, or whose steps GitHub does not give, when that job began and ended, the commits that `main` got meanwhile, the pull requests of each, who merged each of these, when, by which commit, and from which head and branch (`earlier_attempts.py`, `_turns` of `pull_request.py`). Tests hold the names of the job and of its step to the two workflows that give them | The facts `merged_here`, `merged_meanwhile`, `one_is_here` and `one_is_open` of `gate_run` |
+| Whether a pull request was merged by an earlier attempt of this run | What the job of that attempt wrote: the number of each one whose merge it asked for, and of those that GitHub refused. For an attempt whose step was cut, whose steps GitHub does not give, or that wrote as many notices as GitHub keeps, when that job began and ended, the commits that `main` got meanwhile, the pull requests of each, who merged each of these, when, by which commit, and from which head and branch (`earlier_attempts.py`, `_turns` of `pull_request.py`). Tests hold the names of the job and of its step to the two workflows that give them | The facts `merged_here`, `merged_meanwhile`, `one_is_here` and `one_is_open` of `gate_run` |
 | Whether an issue is open, whether somebody closed it or opened it again since the merge, and whether this job said on it that the pull request resolves it | GitHub's answers, `closer.py`: the issues that it links to the pull request, their events, and the comments of the job, each known by its first words, which have the number | The facts of `closing` of `gate_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
 | The files that the merge changes in `main`, and those that the judged commit had otherwise than its first parent | `git diff-tree`, `merge_result.py` | The names |

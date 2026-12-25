@@ -350,7 +350,8 @@ class FakeGitHub:
         """What GitHub keeps of the lines that this job wrote: it had a machine, in an earlier attempt."""
         number = job - 700
         assert number <= len(self.spans) and self.spans[number - 1][2:] in ((), (7,)), "no job of an earlier attempt"
-        return [{"title": title, "message": message} for title, message in self.notes.get(number, ())]
+        # The machine sends the first ten notices of a step, and no later one.
+        return [{"title": title, "message": message} for title, message in self.notes.get(number, ())[:10]]
 
     def commits_of_main(self, since):
         """The merges that main got since then, the last one first. The commit of a merge is made a second before the

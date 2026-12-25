@@ -52,10 +52,10 @@ THREE, THEIRS, LATE = "1" * 40, "5" * 40, "2026-12-24T02:05:20Z"
 SPAN = ("2026-12-24T02:05:12Z", "2026-12-24T02:05:25Z")
 # When nothing says whose merge it was that this run could have made.
 UNSURE = (
-    "nothing says what an attempt of this run merged before it was cut: a job merged #3 meanwhile, for this run or, "
-    "late, for another one. Still open: #7. Start the last Pipeline of #7 again: its end judges it anew. The merge "
-    "commit of #3 is tested by the run that asked for that merge; where there is none, start the last gate of #3 again "
-    "too"
+    "nothing says what an attempt of this run merged, for it was cut or wrote more than GitHub keeps: a job merged #3 "
+    "meanwhile, for this run or, late, for another one. Still open: #7. Start the last Pipeline of #7 again: its end "
+    "judges it anew. The merge commit of #3 is tested by the run that asked for that merge; where there is none, start "
+    "the last gate of #3 again too"
 )
 MERGE_7 = "PUT", f"/repos/{REPO}/pulls/{PR}/merge"
 # What an attempt writes that merged 7, and what GitHub makes of the lines of a job: a title and a message.
@@ -298,6 +298,27 @@ class WhatIsLeftOfAnAttemptThatIsKilled(Played):
                             api.another(**still_open(**since))
                         self.assertEqual(self.ends(waker, api, number=2)[0], ("7", MERGED, "true"))
                         self.assertEqual(api.merges(), [])
+
+    def test_that_merge_is_found_when_the_attempt_wrote_more_than_github_keeps(self):
+        """GitHub refuses to merge five others of the commit first, and each refusal is two lines of the ten."""
+        self.reads_the_reviews = False
+        others = range(8, 13)
+        gates = [gate(number, number, head_branch=f"decoy-{number}") for number in others]
+        api = self.github(gates=gates)
+        for number in others:
+            api.another(**still_open(number, head=head_of(f"decoy-{number}")))
+        api.pulls.append(api.pulls.pop(0))
+        request = api.request
+
+        def refuses(method, path, body=None):
+            if method == "PUT" and (method, path) != MERGE_7:
+                raise self.ns["Refused"]("HTTP 405", 405)
+            return request(method, path, body)
+
+        api.request = refuses
+        self.killed(gates[0], api, self.IN_ITS_TIME, "failure")
+        self.assertEqual(len(api.notes[1]), 11)
+        self.assertEqual(self.ends(gates[0], api, number=2)[0], ("7", MERGED, "true"))
 
     def test_beside_the_late_merge_of_another_run_too(self):
         for merged_at in (self.IN_ITS_TIME, self.SINCE_ITS_END):
