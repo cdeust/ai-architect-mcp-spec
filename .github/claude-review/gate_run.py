@@ -131,8 +131,8 @@ def gate_of(pr, repository, api):
     gate's own completion will wake the resolver. A pull request that is opened again has a new gate, on a merge with
     main as it is then, so an older one that succeeded stands in for none that failed or still runs. Another pull
     request can have the same commit: that of another branch, of a stranger, or of this branch into another base. Its
-    gate judged another merge, so it is passed over. So is one that names none, however new it is: it merges nothing, and
-    it holds the merge only when no gate names this one."""
+    gate judged another merge, so it is passed over. So is one that names none, however new it is: it merges nothing,
+    and it holds the merge only when no gate names this one."""
     asked = runs_of(repository, Path(GATE).name, pr["head"]["sha"])
     newest_first = sorted(api.records(asked, "workflow_runs"), key=lambda run: run["id"], reverse=True)
     whose = {run["id"]: _whose(run, pr, repository) for run in newest_first}

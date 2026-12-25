@@ -25,7 +25,7 @@ class Refused(PostMergeError):
     """GitHub said that the request was wrong: it did nothing of what was asked. `why` is its message, for a caller that
     has to know which refusal this is: a pull request can be quoted there, so nothing prints it."""
 
-    def __init__(self, message: str, status: int | None = None, why: str = ""):
+    def __init__(self, message: str, status: int, why: str):
         super().__init__(message)
         self.status, self.why = status, why
 
@@ -95,9 +95,6 @@ class AfterItsEnd:
 
     def __init__(self, api, path: str, attempt: int, listed: str = ""):
         self._api, self._path, self._attempt, self._listed = api, path, attempt, listed
-
-    def __getattr__(self, name):
-        return getattr(self._api, name)
 
     def request(self, method: str, path: str, body=None):
         answer = self._api.request(method, path, body)

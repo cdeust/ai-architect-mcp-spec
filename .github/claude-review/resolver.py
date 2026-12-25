@@ -251,10 +251,12 @@ def _waits_for_its_check(exc, head, repository, api):
     try:
         is_to_come = awaits_its_check(REQUIRED_CHECK.search(exc.why)[1], head, repository, api)
     except FAILURES as fault:
-        return Refused(f"{said}, and nothing says whether it is still to come: {fault}. {ONCE_MORE}", exc.status)
-    if is_to_come:
-        return Held(f"merge held: {said}")
-    return Refused(f"{said}, and no gate and no Pipeline is to end that would bring it. {ONCE_MORE}", exc.status)
+        said = f"{said}, and nothing says whether it is still to come: {fault}"
+    else:
+        if is_to_come:
+            return Held(f"merge held: {said}")
+        said = f"{said}, and no gate and no Pipeline is to end that would bring it"
+    return Refused(f"{said}. {ONCE_MORE}", exc.status, exc.why)
 
 
 def merged_meanwhile(exc, pr, repository, api):
@@ -281,12 +283,12 @@ def merged_meanwhile(exc, pr, repository, api):
         except Held:
             raise
         except PostMergeError as other:
-            raise Refused(f"{said}, and then: {other}", exc.status) from other
+            raise Refused(f"{said}, and then: {other}", exc.status, exc.why) from other
         if now.get("merged") is True:
             return full_sha(now.get("merge_commit_sha"))
         if now["state"] != "open" or now["draft"]:
             raise Held(f"merge held: {NOT_READY}")
-    raise Refused(f"{said}. {ONCE_MORE}", exc.status)
+    raise Refused(f"{said}. {ONCE_MORE}", exc.status, exc.why)
 
 
 def merge(pr, repository, api):

@@ -386,6 +386,13 @@ class FakeGitHub:
         }
 
     def records(self, path, key=None):
+        """The rows of a list, read once and one by one, as GitHub.records gives them. GitHub puts those of the actions
+        under a name, and the others in a list alone."""
+        name = {"runs": "workflow_runs", "jobs": "jobs", "artifacts": "artifacts"}
+        assert key == name.get(urlsplit(path).path.split("/")[-1]), f"{path} has no list under {key}"
+        yield from self.rows_of(path)
+
+    def rows_of(self, path):
         self.asked.append(path)
         prefix = f"/repos/{REPO}"
         url = urlsplit(path)
@@ -402,14 +409,14 @@ class FakeGitHub:
             return self.notes_of(int(match[1]))
         if url.path == f"{prefix}/actions/workflows/claude-review-request.yml/runs":
             assert asked == {"event": "pull_request", "head_sha": self.pr["head"]["sha"]}
-            return iter(self.requests)
+            return self.requests
         if url.path == f"{prefix}/actions/artifacts":
-            return iter([{"workflow_run": {"id": one}} for one, name in self.left.items() if name == asked["name"]])
+            return [{"workflow_run": {"id": one}} for one, name in self.left.items() if name == asked["name"]]
         if path == f"{prefix}/actions/runs/{GATE_RUN}/jobs?filter=all":
             return self.jobs
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs\?filter=all", path)
         if match:
-            return iter(self.jobs_of[int(match[1])])
+            return self.jobs_of[int(match[1])]
         if url.path == f"{prefix}/pulls":
             assert asked.keys() == {"state", "base", "head"} and asked["state"] == "open", asked
             return [

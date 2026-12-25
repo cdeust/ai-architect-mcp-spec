@@ -92,7 +92,7 @@ class Github(FakeGitHub):
     def page_of_threads(self, variables):
         return super().page_of_threads({**variables, "number": PR})
 
-    def records(self, path, key=None):
+    def rows_of(self, path):
         match = re.fullmatch(rf"/repos/{REPO}/actions/runs/(\d+)/jobs\?filter=all", path)
         for run in self.gate_runs:
             if match and run["id"] == int(match[1]):
@@ -103,7 +103,7 @@ class Github(FakeGitHub):
                     for number in range(1, run["run_attempt"] + 1)
                     for job in gate_jobs()
                 ]
-        return super().records(path, key)
+        return super().rows_of(path)
 
     def another(self, number, **changes):
         """One more pull request on the same commit, open and from this repository unless `changes` say otherwise."""
@@ -148,6 +148,14 @@ class ReviewWakesResolverTests(unittest.TestCase):
                         # And an older one of these takes nothing from one that succeeded since.
                         api = Github([{**run, "id": 14 - run["id"]} for run in gates])
                         self.assertEqual((self.resolved(waker, api), api.merges()), (str(PR), [PR]))
+
+    def test_the_first_run_and_the_first_pull_request_of_a_repository_are_merged_as_any(self):
+        """GitHub counts both from 1."""
+        for waker in (gate(1, 1), review_run()):
+            with self.subTest(waker["name"]):
+                api = Github([gate(1, 1)], left={600: "claude-review-of-1"})
+                api.pr["number"] = 1
+                self.assertEqual((self.resolved(waker, api), api.merges()), ("1", [1]))
 
     def test_a_gate_that_names_no_pull_request_merges_none_and_keeps_none_from_its_merge(self):
         """This branch goes into a release too, whose older gate.yml calls no proof: GitHub names no pull request in a
@@ -673,7 +681,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     def test_what_is_wrong_with_one_does_not_keep_the_others_from_their_merge(self):
         for name, method, end, fail in (
-            ("refused", "GET", "", lambda ns: ns["Refused"]("no")),
+            ("refused", "GET", "", lambda ns: ns["Refused"]("no", 404, "")),
             ("not answered", "GET", "", lambda ns: ns["PostMergeError"]("HTTP 502")),
             ("git failed", "GET", "", lambda ns: ns["GitError"]("git fetch: no")),
             ("without what it asks for", "GET", "", lambda ns: KeyError("head")),
@@ -706,7 +714,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 (elsewhere, None, str(PR)),
                 ({**MADE, "merge_commit_sha": None}, None, "GitHub did not return a full commit SHA"),
                 ({}, lambda ns: ns["PostMergeError"]("502"), f"{refusal}{unknown}502. Run this job again"),
-                ({}, lambda ns: ns["Refused"]("403", 403), f"{refusal}{unknown}403. Run this job again"),
+                ({}, lambda ns: ns["Refused"]("403", 403, ""), f"{refusal}{unknown}403. Run this job again"),
                 ({}, lambda _: OSError("cut"), f"{refusal}{unknown}cut. Run this job again"),
             ):
                 ns, api = resolver(), Github([gate_run(id=5), gate(8, 9, head_branch="decoy")])
@@ -720,7 +728,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     api.pulls[1].update(more[0])
                     if more[1]:
                         api.fails["GET", theirs] = more[1](ns)
-                    raise ns["Refused"](f"HTTP {code}", code)
+                    raise ns["Refused"](f"HTTP {code}", code, "")
 
                 api.request = answers
                 with self.subTest(code, ends=ends), contextlib.redirect_stdout(io.StringIO()) as out:
@@ -761,7 +769,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
         api = Github([gate_run(id=5)]).another(8, head=head_of("decoy"))
         api.pr["draft"] = True
         ns = resolver()
-        api.fails = {("GET", f"/repos/{REPO}/pulls/8"): ns["Refused"]("no")}
+        api.fails = {("GET", f"/repos/{REPO}/pulls/8"): ns["Refused"]("no", 404, "")}
         said = self.resolved(review_run(), api, ns=ns)
         self.assertRegex(said, r"^#7: merge held: this pull request is closed, or a draft\. .*; #8: no$")
         self.assertEqual((self.waits, type(self.error)), (False, ns["PostMergeError"]))
@@ -1030,7 +1038,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                         if method != "PUT":
                             return request(method, path, body)
                         api.pr.update(MADE)
-                        raise ns["Refused"](f"HTTP {code}", code)
+                        raise ns["Refused"](f"HTTP {code}", code, "")
 
                     api.request = answers
                     with self.subTest(code, waker=waker["name"], pushes=len(pushes)):

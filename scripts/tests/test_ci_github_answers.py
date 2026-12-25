@@ -85,9 +85,14 @@ class GitHubAnswersTests(unittest.TestCase):
                     refusal.read = mock.Mock(side_effect=TimeoutError("silent"))
                 self.answers(refusal).request("PUT", "/x", {})
             self.assertEqual((caught.exception.status, caught.exception.why), (405, why))
-        with self.assertRaises(self.ns["PostMergeError"]) as caught:
-            self.answers(HTTPError(f"{API}/x", 502, "", {}, io.BytesIO(b'{"message": "x"}'))).request("PUT", "/x", {})
-        self.assertNotIsInstance(caught.exception, self.ns["Refused"])
+
+    def test_only_a_code_of_a_wrong_request_is_a_refusal(self):
+        """A redirect that is not followed, and a fault of the server, say nothing of what was done."""
+        for code, refuses in ((308, False), (399, False), (400, True), (499, True), (500, False), (502, False)):
+            with self.subTest(code), self.refused(f"^GitHub PUT /x: HTTP {code}$") as caught:
+                refusal = HTTPError(f"{API}/x", code, "", {}, io.BytesIO(b'{"message": "x"}'))
+                self.answers(refusal).request("PUT", "/x", {})
+            self.assertEqual(isinstance(caught.exception, self.ns["Refused"]), refuses)
 
     def test_a_merge_that_github_still_works_on_is_not_refused(self):
         """It can still make it: a refusal would let the resolver merge the next one."""

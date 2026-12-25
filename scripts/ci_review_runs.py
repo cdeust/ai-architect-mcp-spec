@@ -127,8 +127,8 @@ def ran_on(run: Record, repository: str) -> tuple[int, str] | None:
     ours = re.compile(re.escape(f"{repository}/.github/workflows/") + r"[^/@]+@([0-9a-f]{40})")
     said = set()
     for call in run.get("referenced_workflows") or []:
-        commit = ours.fullmatch(call.get("path") or "")
-        merge = re.fullmatch(r"refs/pull/([0-9]+)/merge", call.get("ref") or "")
+        commit = ours.fullmatch(str(call.get("path")))
+        merge = re.fullmatch(r"refs/pull/([0-9]+)/merge", str(call.get("ref")))
         if commit is None or merge is None or commit[1] != call.get("sha"):
             return None
         said.add((int(merge[1]), commit[1]))

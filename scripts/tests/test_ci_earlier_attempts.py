@@ -165,7 +165,7 @@ class WhatAnAttemptSays(Played):
             if raw.getvalue() or method == "PUT":
                 written[raw.getvalue().decode()] = (method, path)
             if (method, path) == eight:
-                raise self.ns["Refused"]("HTTP 405", 405)
+                raise self.ns["Refused"]("HTTP 405", 405, "")
             return request(method, path, body)
 
         api.request, out = asked, io.TextIOWrapper(raw, encoding="utf-8")
@@ -188,13 +188,13 @@ class WhatAnAttemptSays(Played):
     def test_one_that_github_refused_is_not_the_one_that_it_merged(self):
         """Another run can merge it since, and 7, which this run came for, is still open."""
         api = self.github(still_open(8, head=head_of("decoy")), gates=[gate(8, 9, head_branch="decoy")])
-        refuses = resolver()["Refused"]("HTTP 405", 405)
+        refuses = resolver()["Refused"]("HTTP 405", 405, "")
         api.fails = {("GET", f"/repos/{REPO}/pulls/{PR}"): OSError("HTTP 502")}
         request = api.request
 
         def asked(method, path, body=None):
             if method == "PUT" and path.endswith("/8/merge"):
-                raise self.ns["Refused"](str(refuses), 405)
+                raise self.ns["Refused"](str(refuses), 405, "")
             return request(method, path, body)
 
         api.request = asked
@@ -312,7 +312,7 @@ class WhatIsLeftOfAnAttemptThatIsKilled(Played):
 
         def refuses(method, path, body=None):
             if method == "PUT" and (method, path) != MERGE_7:
-                raise self.ns["Refused"]("HTTP 405", 405)
+                raise self.ns["Refused"]("HTTP 405", 405, "")
             return request(method, path, body)
 
         api.request = refuses
