@@ -78,7 +78,7 @@ a case that the examples had left out.
 | `job_retry` | What a job was to its run, whether somebody waits for the run, what is asked for it | `scripts/ci_job_retry.table.tsv` | `scripts/ci_job_retry.py` |
 | `story_points` | Whether a table has a column of story points | `packages/validation/src/hard-output-rules/rules/story-points.table.ts` | `sp-column-rule.ts` |
 | `merge_hold` | Whether a required job passed, whether a file judges pull requests, whether a thread holds, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
-| `gate_run` | Whether a run is the gate of a pull request, whether its last one lets it merge, which pull requests a run of the resolver looks at, and whether it looks at the next one | `.github/claude-review/gate-run.table.tsv` | `.github/claude-review/gate_run.py` and `pull_request.py`, for the resolver |
+| `gate_run` | Whether a run is the gate of a pull request, whether its last one lets it merge, which pull requests a run of the resolver looks at, whether it looks at the next one, and what is written on an issue that the merged one closes | `.github/claude-review/gate-run.table.tsv` | `.github/claude-review/gate_run.py` and `pull_request.py`, for the resolver, and `close_issues.py` |
 | `review_hold` | Whether an attempt of a review was passed over, what a review says of the merge, and what holds it | `.github/claude-review/review-hold.table.tsv` | `.github/claude-review/claude_verdict.py`, for the resolver |
 | `review_request` | Whether a pull request of this author can start a model, whether a review can be asked for it, and whether a branch has one to review | `scripts/ci_review_request.table.tsv` | `scripts/ci_review_decisions.py`, for `ci_review_budget.py` |
 | `pull_review` | Whether to review, what the sessions are given and shown, the verdict, and what the next review is told | `scripts/ci_review_decisions.table.tsv` | `scripts/ci_review_decisions.py`, for [the reviews](reviews-of-any-size.md) |
@@ -540,12 +540,20 @@ other one, and a merge that an attempt named goes before one that is known by it
 of the run is still open then, the run
 ends red, names both, and says what to start again (`in_doubt_it_ends`, `unsure_is_in_doubt`). When none
 is open the merge is tested: a second test does no harm.
-Its gate is not asked again: a gate that ran since would leave the commit without a test. Its issues
-are closed once: one that was opened again since the merge stays open, by the events that GitHub keeps of
-it, whoever opened it and whoever had closed it. Who opens an issue again wants it open. The first rule kept
-only one that this job had closed itself. Several runs can come to one merge, so the job that closes is alone
-in a group for its pull request, and none is cancelled: two that both read an issue as open would each close
-it, or close one that was opened again between.
+Its gate is not asked again: a gate that ran since would leave the commit without a test.
+
+Its issues are closed once (the section `closing` of `gate_run`, `.github/claude-review/close_issues.py`).
+One that was opened again since the merge stays open, by the events that GitHub keeps of it, whoever opened it
+and whoever had closed it. Who opens an issue again wants it open. The first rule kept only one that this job
+had closed itself. Of each issue the job says first which pull request resolves it, then closes it. That word
+is its receipt: it has the number of the pull request, and an attempt after one that was cut closes what is
+said and still open. The first version closed the issue, then wrote `Closed by`. An attempt that was cut
+between the two left the next one to find an end without a word, and to write it. But an issue can be resolved
+by two pull requests, whose jobs run at once: the job of the first then wrote `Closed by` its own number on the
+issue that the job of the second had just closed. One that is closed gets no word now, whoever closed it.
+Several runs can come to one merge, so the job is alone in a group for its pull request, and none is cancelled:
+two that both read an issue as open would each say so, or close one that was opened again between. It runs the
+program that `main` has, and reads the issues and the pull request with a token that writes on issues alone.
 
 An attempt that finds the pull request of an earlier one still open judges it as any other. If something holds
 it by then, and GitHub makes the merge after that, the commit waits for the next run that looks at this pull
@@ -744,6 +752,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | A gate in which GitHub names no pull request merges nothing, and keeps none from the merge that its own last gate allows, however new it is and whatever became of it. It holds the merge only when no gate names this pull request, and the notice says so | Proved, any number of runs | `an_unnamed_gate_merges_nothing`, `the_last_one_decides`, `it_waits_only_for_a_gate` |
 | A run of the resolver that is started again looks at what it merged before it stopped, and at no other. When only the time says that it may have merged one, and one of its own is still open, it judges nothing and ends red. Any other run looks at its own pull request first, then at each one that is open on the commit | Proved | `what_it_merged_comes_alone`, `alone_was_merged_here`, `in_doubt_it_ends`, `unsure_is_in_doubt`, `none_that_is_open_is_left_out` |
 | However many pull requests of the commit are held or refused before it, the merge that GitHub made of a ready one is the one that is taken and tested. After a request to merge that got no answer the run judges no other, and it leaves none behind that was merged | Proved, any number of pull requests | `ready_is_taken_after_any_held`, `held_goes_on`, `refused_goes_on`, `without_an_answer_it_stops`, `none_behind_was_merged`, `a_request_behind_was_refused`, `what_it_takes_was_let_in` |
+| An issue that the merged pull request resolves is told so once, then closed, however many attempts of the job are cut and wherever. One that somebody else closed, the job of another pull request among them, gets no word of this one, and one that was opened again since the merge stays open. None is closed without the word that says for which pull request | Proved, any number of attempts | `all_attempts_write_what_one_writes`, `an_open_issue_is_answered_once`, `nothing_is_said_of_the_end_that_another_made`, `one_opened_again_stays_open`, `nothing_is_closed_without_its_word` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
 | What a request for a review is of is one pull request, a candidate and no draft, and the branch has no other candidate; and one that is so is found, wherever it is in the list. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `what_is_alone_is_found`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
 | The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |
@@ -796,6 +805,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Whether the run that woke the resolver ended, and at which attempt | The event, which says it. An answer of GitHub that says less is refused (`AfterItsEnd` of `github_rest.py`) | That a merge which waits, waits for an end that is to come |
 | Whether a pull request was merged, may merge, or was refused, and whether GitHub answered | The record of the pull request, then what GitHub said to the request to merge: a refusal of it is an answer, and any other failure is none, nor is a merge in progress (`tried` of `resolver.py`, `request` of `github_rest.py`) | The facts of `tried` of `gate_run` |
 | Whether a pull request was merged by an earlier attempt of this run | What the job of that attempt wrote: the number of each one whose merge it asked for, and of those that GitHub refused. For an attempt whose step was cut, or whose steps GitHub does not give, when that job began and ended, the commits that `main` got meanwhile, the pull requests of each, who merged each of these, when, by which commit, and from which head and branch (`earlier_attempts.py`, `_turns` of `pull_request.py`). Tests hold the names of the job and of its step to the two workflows that give them | The facts `merged_here`, `merged_meanwhile`, `one_is_here` and `one_is_open` of `gate_run` |
+| Whether an issue is open, whether somebody closed it or opened it again since the merge, and whether this job said on it that the pull request resolves it | GitHub's answers, `close_issues.py`: the issues that it links to the pull request, their events, and the comments of the job, each known by its first words, which have the number | The facts of `closing` of `gate_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
 | The files that the merge changes in `main`, and those that the judged commit had otherwise than its first parent | `git diff-tree`, `merge_result.py` | The names |
 | The review threads | GitHub's GraphQL answer, `pull_request.py` | Whether each is resolved, and what its author is to the repository |

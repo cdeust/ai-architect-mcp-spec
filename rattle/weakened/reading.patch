@@ -44,7 +44,7 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 2;
 --- a/gate_run/src/tables.rt
 +++ b/gate_run/src/tables.rt
-@@ -62,5 +62,5 @@
+@@ -75,5 +75,5 @@
      #[total]
      fn name() -> &'static str {
 -        "whose\t"
@@ -53,7 +53,7 @@ Refused: verification_policy/proofs/Reading.antt
  
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -127,5 +127,5 @@
+@@ -167,5 +167,5 @@
  abbrev pub whose_section : Section
  whose_section = record {
 -  name = ascii "whose\t";

@@ -1,6 +1,8 @@
 //! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
 
-use crate::{Candidate, Comes, Last, Rests, Run, Tried, Turn, Whose, judged, tried, turn, whose};
+use crate::{
+    Candidate, Closing, Comes, Issue, Last, Rests, Run, Tried, Turn, Whose, closing, judged, tried, turn, whose,
+};
 use decision_table::Decision;
 
 #[total]
@@ -48,6 +50,17 @@ fn comes_name(it: Comes) -> &'static str
         Comes::GoesOn => "go_on",
         Comes::Takes => "take",
         Comes::Stops => "stop",
+    }
+}
+
+#[total]
+fn closing_name(it: Closing) -> &'static str
+    ensures { result.now ≡ specs.closing_name it }
+{
+    match it {
+        Closing::SaysThenCloses => "say_then_close",
+        Closing::Closes => "close",
+        Closing::LeavesIt => "leave",
     }
 }
 
@@ -187,6 +200,39 @@ impl Decision for TriedTable {
             let_in: cells[1],
             answered: cells[2],
             merged: cells[3],
+        }))
+    }
+}
+
+pub struct ClosingTable;
+
+impl Decision for ClosingTable {
+    ghost name = { specs.closing_section.name };
+    ghost title = { specs.closing_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.closing_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "closing\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_open\tchanged_since\tsaid\tclosing"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        closing_name(closing(Issue {
+            is_open: cells[0],
+            changed_since: cells[1],
+            said: cells[2],
         }))
     }
 }

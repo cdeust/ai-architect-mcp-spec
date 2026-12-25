@@ -14,7 +14,7 @@ Refused: pull_review/src/main.rt
 
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -145,5 +145,5 @@
+@@ -149,5 +149,5 @@
              return Turn::LeftOut;
          }
 -        return if it.one_is_open { Turn::Unsure } else { Turn::Alone };

@@ -1,15 +1,17 @@
--- Which pull request is looked at, when the next one is, and which run of the gate it is merged on.
+-- Which pull request is looked at, when the next one is, which run of the gate it is merged on, and what is written on
+-- the issues that it closes.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.gate_run.types use
-    Alone, Another, Candidate, Comes, First, GoesOn, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis,
-    OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Unsure, Whose
+    Alone, Another, Candidate, Closes, Closing, Comes, First, GoesOn, Issue, Last, Later, LeavesIt, LeftOut, OnFailed,
+    OnNone, OnRunning, OnThis, OnUnnamed, Rests, Run, SaysThenCloses, Stops, Takes, This, Tried, Turn, Unnamed, Unsure,
+    Whose
 from Rattle.row_search.specs use finds
-from native.List use get_or
+from native.List use get_or, take
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 
 -- ---- One run
 
@@ -82,6 +84,39 @@ abbrev pub comes_to : List Tried → Comes
 comes_to [] = GoesOn
 comes_to (one ∷ later) = or_later (tried one) (comes_to later)
 
+-- ---- The issues that the merged pull request closes
+
+abbrev pub closing : Issue → Closing
+closing it =
+    cond it.is_open (cond it.changed_since LeavesIt (cond it.said Closes SaysThenCloses)) LeavesIt
+
+pub data Write : Type 0 where
+  says : Write
+  closes : Write
+
+abbrev pub writes : Closing → List Write
+writes SaysThenCloses = [ says, closes ]
+writes Closes = [ closes ]
+writes LeavesIt = []
+
+-- What the next attempt finds then. The end of the issue is a change since the merge, as that of anyone is.
+abbrev pub written : Write → Issue → Issue
+written says it = record { is_open = it.is_open; changed_since = it.changed_since; said = true; }
+written closes it = record { is_open = false; changed_since = true; said = it.said; }
+
+abbrev pub all_written : List Write → Issue → Issue
+all_written [] it = it
+all_written (one ∷ later) it = all_written later (written one it)
+
+-- What an attempt wrote before it was cut, after so many of its writes.
+abbrev pub cut_after : ℕ → Issue → List Write
+cut_after count it = take count (writes (closing it))
+
+-- What all the attempts wrote: some that were cut, and one that was not.
+abbrev pub attempts : (cuts : List ℕ) → Issue → List Write
+attempts [] it = writes (closing it)
+attempts (count ∷ later) it = cut_after count it ++ attempts later (all_written (cut_after count it) it)
+
 -- ---- The table
 
 abbrev pub whose_name : Whose → List ℕ
@@ -107,6 +142,11 @@ abbrev pub comes_name : Comes → List ℕ
 comes_name GoesOn = ascii "go_on"
 comes_name Takes = ascii "take"
 comes_name Stops = ascii "stop"
+
+abbrev pub closing_name : Closing → List ℕ
+closing_name SaysThenCloses = ascii "say_then_close"
+closing_name Closes = ascii "close"
+closing_name LeavesIt = ascii "leave"
 
 abbrev pub whose_cells : Run → List Bool
 whose_cells it = [ it.is_gate, it.from_here, it.same_branch, it.same_head, it.names_one, it.same_number ]
@@ -201,8 +241,29 @@ tried_section = record {
   answer = tried_answer;
 }
 
+abbrev pub closing_cells : Issue → List Bool
+closing_cells it = [ it.is_open, it.changed_since, it.said ]
+
+abbrev pub closing_of : (cells : List Bool) → Issue
+closing_of cells = record {
+  is_open = get_or cells 0 false;
+  changed_since = get_or cells 1 false;
+  said = get_or cells 2 false;
+}
+
+abbrev pub closing_answer : (cells : List Bool) → List ℕ
+closing_answer cells = closing_name (closing (closing_of cells))
+
+abbrev pub closing_section : Section
+closing_section = record {
+  name = ascii "closing\t";
+  title = ascii "is_open\tchanged_since\tsaid\tclosing";
+  columns = 3;
+  answer = closing_answer;
+}
+
 abbrev pub table : List ℕ
-table = tables [ whose_section, judged_section, turn_section, tried_section ]
+table = tables [ whose_section, judged_section, turn_section, tried_section, closing_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

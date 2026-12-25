@@ -40,7 +40,7 @@ Refused: verification_policy/proofs/Judges.antt
        IsElsewhere
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -138,7 +138,4 @@
+@@ -142,7 +142,4 @@
      ensures { result ≡ specs.turn it }
  {
 -    if it.merged_here {
@@ -50,7 +50,7 @@ Refused: verification_policy/proofs/Judges.antt
          if it.one_is_here {
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -63,6 +63,5 @@
+@@ -65,6 +65,5 @@
  abbrev pub turn : Candidate → Turn
  turn it =
 -    cond it.merged_here Alone

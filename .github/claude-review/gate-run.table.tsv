@@ -162,3 +162,12 @@ tried	1	1	0	0	take
 tried	1	1	0	1	take
 tried	1	1	1	0	take
 tried	1	1	1	1	take
+closing	is_open	changed_since	said	closing
+closing	0	0	0	leave
+closing	0	0	1	leave
+closing	0	1	0	leave
+closing	0	1	1	leave
+closing	1	0	0	say_then_close
+closing	1	0	1	close
+closing	1	1	0	leave
+closing	1	1	1	leave

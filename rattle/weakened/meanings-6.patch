@@ -14,7 +14,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -95,5 +95,5 @@
+@@ -99,5 +99,5 @@
  {
      if !it.is_there {
 -        return if it.one_is_unnamed { Rests::OnUnnamed } else { Rests::OnNone };
@@ -23,7 +23,7 @@ Refused: pull_review/proofs/Reviews.antt
      if !it.completed {
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -29,5 +29,5 @@
+@@ -31,5 +31,5 @@
      cond it.is_there
        (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
 -      (cond it.one_is_unnamed OnUnnamed OnNone)

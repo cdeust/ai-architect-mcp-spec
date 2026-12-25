@@ -1,13 +1,24 @@
 The code of each rule is no longer what its `specs` say.
 
+gate_run: rule of closing: an attempt after one that was cut says again what is said.
 merge_hold: rule of landing: the gate of a base that main never had counts for main.
 proof_record: rule of tested: the proof of another commit stands for the one that was tested.
 pull_review: rule of complete: the input is whole though a file of it is cut.
 
+Refused: gate_run/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -224,5 +224,5 @@
+         return Closing::LeavesIt;
+     }
+-    if it.said { Closing::Closes } else { Closing::SaysThenCloses }
++    Closing::SaysThenCloses
+ }
+ 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -216,7 +216,4 @@

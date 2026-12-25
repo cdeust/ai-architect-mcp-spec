@@ -1,13 +1,24 @@
 The code of each rule is no longer what its `specs` say.
 
+gate_run: rule of closing: an issue that was opened again since the merge is closed again.
 merge_hold: rule of request: a draft is merged.
 proof_record: rule of claimed: a program that claims less than to print its table is proved.
 pull_review: rule of verdict: a Blocker that is open holds no approval.
 
+Refused: gate_run/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -221,5 +221,5 @@
+     ensures { result ≡ specs.closing it }
+ {
+-    if !it.is_open || it.changed_since {
++    if !it.is_open {
+         return Closing::LeavesIt;
+     }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -159,7 +159,4 @@

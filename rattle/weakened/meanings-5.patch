@@ -16,7 +16,7 @@ Refused: review_hold/proofs/Holds.antt
 
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -145,5 +145,5 @@
+@@ -149,5 +149,5 @@
              return Turn::LeftOut;
          }
 -        return if it.one_is_open { Turn::Unsure } else { Turn::Alone };
@@ -25,7 +25,7 @@ Refused: review_hold/proofs/Holds.antt
      if it.is_own {
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -64,5 +64,5 @@
+@@ -66,5 +66,5 @@
  turn it =
      cond it.merged_here Alone
 -      (cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run) where

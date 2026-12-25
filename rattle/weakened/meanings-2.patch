@@ -44,7 +44,7 @@ Refused: verification_policy/proofs/Judges.antt
  abbrev pub mutant : Report → Verdict
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -100,5 +100,5 @@
+@@ -104,5 +104,5 @@
          return Rests::OnRunning;
      }
 -    if it.succeeded { Rests::OnThis } else { Rests::OnFailed }
@@ -53,7 +53,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -28,5 +28,5 @@
+@@ -30,5 +30,5 @@
  judged it =
      cond it.is_there
 -      (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)

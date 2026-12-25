@@ -1,13 +1,33 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+gate_run: meaning of closing: an attempt after one that was cut says again what is said.
 merge_hold: meaning of landing: the gate of a base that main never had counts for main.
 proof_record: meaning of tested: the proof of another commit stands for the one that was tested.
 pull_review: meaning of complete: the input is whole though a file of it is cut.
 
+Refused: gate_run/proofs/Issues.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -224,5 +224,5 @@
+         return Closing::LeavesIt;
+     }
+-    if it.said { Closing::Closes } else { Closing::SaysThenCloses }
++    Closing::SaysThenCloses
+ }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -89,5 +89,5 @@
+ abbrev pub closing : Issue → Closing
+ closing it =
+-    cond it.is_open (cond it.changed_since LeavesIt (cond it.said Closes SaysThenCloses)) LeavesIt
++    cond it.is_open (cond it.changed_since LeavesIt SaysThenCloses) LeavesIt
+ 
+ pub data Write : Type 0 where
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -216,7 +216,4 @@

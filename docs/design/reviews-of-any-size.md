@@ -381,7 +381,7 @@ that fails without its fix:
   own gate had failed. Both were played on real repositories before the merge of this change.
 - Once the first pull request was merged, the gate of that second one tested the merge again, and closed
   again an issue that a person had opened since. Any later run of the merged pull request did so too. The
-  job looks now for its own comment on an issue that is open.
+  job asks now what happened to the issue since the merge, and looks for its own comment on one that is open.
 - Known by its number, a gate still left three faults, which an attack of that correction found before it
   was published. A run that merged a pull request other than the one that woke it, and stopped before its
   tests, found nothing to do once it was started again, and ended green: nothing tested or tagged that

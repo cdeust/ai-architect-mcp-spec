@@ -3,12 +3,13 @@
 from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.gate_run.specs use
-    comes_name, judged, judged_cells, judged_of, judged_section, rests_name, table, tried, tried_cells, tried_of,
-    tried_section, turn, turn_cells, turn_name, turn_of, turn_section, whose, whose_cells, whose_name, whose_of,
-    whose_section
+    closing, closing_cells, closing_name, closing_of, closing_section, comes_name, judged, judged_cells, judged_of,
+    judged_section, rests_name, table, tried, tried_cells, tried_of, tried_section, turn, turn_cells, turn_name, turn_of,
+    turn_section, whose, whose_cells, whose_name, whose_of, whose_section
 from Rattle.gate_run.types use
-    Alone, Another, Candidate, Comes, First, GoesOn, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis,
-    OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Unsure, Whose
+    Alone, Another, Candidate, Closes, Closing, Comes, First, GoesOn, Issue, Last, Later, LeavesIt, LeftOut, OnFailed,
+    OnNone, OnRunning, OnThis, OnUnnamed, Rests, Run, SaysThenCloses, Stops, Takes, This, Tried, Turn, Unnamed, Unsure,
+    Whose
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -38,6 +39,11 @@ comes_name_fits GoesOn = refl
 comes_name_fits Takes = refl
 comes_name_fits Stops = refl
 
+closing_name_fits : (it : Closing) → is_in_line (closing_name it) ≡ true
+closing_name_fits SaysThenCloses = refl
+closing_name_fits Closes = refl
+closing_name_fits LeavesIt = refl
+
 whose_fits : Fits whose_section
 whose_fits = (refl, refl, refl, λ (cells : List Bool). whose_name_fits (whose (whose_of cells)))
 
@@ -50,13 +56,16 @@ turn_fits = (refl, refl, refl, λ (cells : List Bool). turn_name_fits (turn (tur
 tried_fits : Fits tried_section
 tried_fits = (refl, refl, refl, λ (cells : List Bool). comes_name_fits (tried (tried_of cells)))
 
+closing_fits : Fits closing_section
+closing_fits = (refl, refl, refl, λ (cells : List Bool). closing_name_fits (closing (closing_of cells)))
+
 pub reads_whose : (it : Run)
     → read whose_section.name (whose_cells it) table ≡ some (whose_name (whose it))
 reads_whose it =
     reads_back
       []
       whose_section
-      [ judged_section, turn_section, tried_section ]
+      [ judged_section, turn_section, tried_section, closing_section ]
       (whose_cells it)
       tt
       whose_fits refl
@@ -67,7 +76,7 @@ reads_judged it =
     reads_back
       [ whose_section ]
       judged_section
-      [ turn_section, tried_section ]
+      [ turn_section, tried_section, closing_section ]
       (judged_cells it)
       ((refl, whose_fits), tt)
       judged_fits refl
@@ -78,7 +87,7 @@ reads_turn it =
     reads_back
       [ whose_section, judged_section ]
       turn_section
-      [ tried_section ]
+      [ tried_section, closing_section ]
       (turn_cells it)
       ((refl, whose_fits), ((refl, judged_fits), tt))
       turn_fits refl
@@ -89,7 +98,18 @@ reads_tried it =
     reads_back
       [ whose_section, judged_section, turn_section ]
       tried_section
-      []
+      [ closing_section ]
       (tried_cells it)
       ((refl, whose_fits), ((refl, judged_fits), ((refl, turn_fits), tt)))
       tried_fits refl
+
+pub reads_closing : (it : Issue)
+    → read closing_section.name (closing_cells it) table ≡ some (closing_name (closing it))
+reads_closing it =
+    reads_back
+      [ whose_section, judged_section, turn_section, tried_section ]
+      closing_section
+      []
+      (closing_cells it)
+      ((refl, whose_fits), ((refl, judged_fits), ((refl, turn_fits), ((refl, tried_fits), tt))))
+      closing_fits refl

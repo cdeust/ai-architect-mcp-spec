@@ -1,5 +1,5 @@
-//! Which pull request the resolver looks at, and which run of the gate it is merged on, each decision for every
-//! combination of what GitHub says.
+//! Which pull request the resolver looks at, which run of the gate it is merged on, and what is written on the issues
+//! that it closes, each decision for every combination of what GitHub says.
 //!
 //! A commit can be the head of several pull requests: that of another branch, or of the same branch into another base.
 //! The gate of each judges another merge, and GitHub keeps them all with the commit. `whose` says of one run whether
@@ -10,15 +10,19 @@
 //! merged only on the last gate that GitHub says ran for it, whatever became of the older ones, of those of the others
 //! and of those that name nobody, and one that is held keeps no other from its merge.
 //!
+//! GitHub closes no issue for a merge that the resolver makes, so a job does. `closing` says what it does with one, and
+//! `proofs/Issues.antt` what all its attempts write, however many are cut, and wherever: one word that names the pull
+//! request, then the end of the issue, and nothing on one that another closed or that was opened again.
+//!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/gate-run.table.tsv` is that
-//! output, and `.github/claude-review/gate_run.py` reads each decision from there.
+//! output, and `gate_run.py`, `pull_request.py` and `close_issues.py` of that folder read each decision from there.
 
 #![targets("x86_64-linux")]
 
 mod tables;
 
 use decision_table::{print, push_table};
-use tables::{JudgedTable, TriedTable, TurnTable, WhoseTable};
+use tables::{ClosingTable, JudgedTable, TriedTable, TurnTable, WhoseTable};
 
 /// A run that GitHub lists for the commit of a pull request.
 #[derive(Clone, Copy)]
@@ -192,6 +196,36 @@ pub fn tried(it: Tried) -> Comes
     if it.merged { Comes::Takes } else { Comes::GoesOn }
 }
 
+/// An issue that GitHub links to the pull request that was merged.
+#[derive(Clone, Copy)]
+pub struct Issue {
+    is_open: bool,
+    /// Someone closed it or opened it again since the merge.
+    changed_since: bool,
+    /// An attempt before this one said on it that this pull request resolves it.
+    said: bool,
+}
+
+/// What the job does with it.
+#[derive(Clone, Copy)]
+pub enum Closing {
+    /// It says that the pull request resolves the issue, and closes the issue once that is written.
+    SaysThenCloses,
+    /// An attempt that was cut said so.
+    Closes,
+    LeavesIt,
+}
+
+#[total]
+pub fn closing(it: Issue) -> Closing
+    ensures { result ≡ specs.closing it }
+{
+    if !it.is_open || it.changed_since {
+        return Closing::LeavesIt;
+    }
+    if it.said { Closing::Closes } else { Closing::SaysThenCloses }
+}
+
 #[total]
 fn output() -> Vec<u8>
     ensures { result ≡ specs.output }
@@ -201,6 +235,7 @@ fn output() -> Vec<u8>
     push_table::<JudgedTable>(&mut text);
     push_table::<TurnTable>(&mut text);
     push_table::<TriedTable>(&mut text);
+    push_table::<ClosingTable>(&mut text);
     text
 }
 
