@@ -24,7 +24,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
-PROGRAM = ".github/claude-review/close_issues.py"
+PROGRAM = ".github/claude-review/closer.py"
 REPO = "cdeust/ai-architect-mcp-spec"
 CLOSER = runpy.run_path(str(ROOT / PROGRAM))
 

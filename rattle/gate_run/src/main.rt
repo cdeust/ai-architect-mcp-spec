@@ -15,7 +15,7 @@
 //! request, then the end of the issue, and nothing on one that another closed or that was opened again.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/gate-run.table.tsv` is that
-//! output, and `gate_run.py`, `pull_request.py` and `close_issues.py` of that folder read each decision from there.
+//! output, and `gate_run.py`, `pull_request.py` and `closer.py` of that folder read each decision from there.
 
 #![targets("x86_64-linux")]
 

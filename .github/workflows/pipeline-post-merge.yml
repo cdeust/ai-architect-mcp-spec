@@ -121,7 +121,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
-        run: python3 -I .github/claude-review/close_issues.py
+        run: python3 -I .github/claude-review/closer.py
 
   # ci.json first: a missing key or an empty command fails here, before any
   # test runs (design, "Repository contract: ci.json"). The validator began as
