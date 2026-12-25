@@ -1,5 +1,6 @@
 """The run after a merge tests the merge, which it takes from the history of main (scripts/ci_merged_commit.sh)."""
 
+import itertools
 import json
 import re
 import subprocess
@@ -131,19 +132,38 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
     def test_no_command_of_the_repository_is_given_a_token(self):
         """Neither by its step, nor by its job or the whole workflow, in any workflow that runs one. What they may be
         given is listed: a token has more spellings than a list of the refused ones would know."""
-        may_be_given = re.compile(r"needs\.[\w-]+\.outputs\.[\w-]+|matrix\.[\w-]+|env\.CI_WORK")
-        running = set()
+        running = {}
         for path in WORKFLOWS.glob("*.yml"):
-            flow = yaml.safe_load(path.read_text(encoding="utf-8"))
-            for name, job in flow["jobs"].items():
-                for step in job.get("steps", ()):
-                    if "CI_COMMAND" not in step.get("env", {}):
-                        continue
-                    running.add(path.name)
-                    asked = re.findall(r"\$\{\{\s*(.*?)\s*\}\}", str([flow.get("env"), job.get("env"), step]))
-                    with self.subTest(path.name, job=name):
-                        self.assertEqual([one for one in asked if not may_be_given.fullmatch(one)], [])
-        self.assertGreaterEqual(running, {"pipeline.yml", "pipeline-post-merge.yml", "tested-receipt.yml"})
+            for job, refused in self.runs_a_command(yaml.safe_load(path.read_text(encoding="utf-8"))):
+                running.setdefault(path.name, set()).add(job)
+                with self.subTest(path.name, job=job):
+                    self.assertEqual(refused, [])
+        every = {"unit", "regression", "e2e", "environment", "install"}
+        recipes = {"unit", "regression", "e2e"}
+        self.assertEqual(
+            running, {"pipeline.yml": every, "pipeline-post-merge.yml": every, "tested-receipt.yml": recipes}
+        )
+
+    @staticmethod
+    def runs_a_command(flow):
+        """The job of each step that has a command of ci.json, whichever environment names it, and what such a step may
+        not be given."""
+        contract = json.loads((ROOT / "ci.json").read_text(encoding="utf-8"))
+        commands = "|".join(name for name, value in contract.items() if isinstance(value, str))
+        command = re.compile(rf"needs\.(contract|recipes)\.outputs\.({commands})")
+        may_be_given = re.compile(r"needs\.[\w-]+\.outputs\.[\w-]+|matrix\.[\w-]+|env\.CI_WORK")
+        for name, job in flow["jobs"].items():
+            for step in job.get("steps", ()):
+                asked = re.findall(r"\$\{\{\s*(.*?)\s*\}\}", str([flow.get("env"), job.get("env"), step]))
+                if any(map(command.search, asked)):
+                    yield name, [one for one in asked if not may_be_given.fullmatch(one)]
+
+    def test_a_command_that_the_job_or_the_workflow_names_is_found(self):
+        names, token = {"CI_COMMAND": "${{ needs.contract.outputs.unit }}"}, {"GH_TOKEN": "${{ github.token }}"}
+        for flow, job, step in itertools.permutations((names, token, {})):
+            with self.subTest(flow=flow, job=job, step=step):
+                played = {"env": flow, "jobs": {"unit": {"env": job, "steps": [{"env": step, "run": "$CI_COMMAND"}]}}}
+                self.assertEqual(list(self.runs_a_command(played)), [("unit", ["github.token"])])
 
     def test_no_job_of_the_pull_request_pipeline_names_a_commit(self):
         steps = [step for steps in self.jobs("pipeline").values() for step in steps]
