@@ -35,7 +35,8 @@ const LINE = 27;
 const LEAD = 28;
 const TITLE_LINE = 36;
 
-const box = (x, y, w, h, r, fill, stroke = "", strokeWidth = 1.5) =>
+/** A rectangle of the colour `fill` at its place; `stroke` is the colour of its edge, and there is none without it. */
+const box = ({ x, y, w, h }, fill, { r = 10, stroke = "", strokeWidth = 1.5 } = {}) =>
   `<rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" rx="${r}" fill="${fill}"${stroke ? ` stroke="${stroke}" stroke-width="${strokeWidth}"` : ""}/>`;
 const line = (d, stroke, width = 3) =>
   `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -77,7 +78,7 @@ export function prose(content, where, { x = IN, room = IN_W, role = "brick-text"
 export const PANEL = { x: IN + 16, room: IN_W - 32 };
 export function panel(pieces, fill = PAPER.white) {
   const inside = stack([space(11), ...pieces, space(9)]);
-  return { height: inside.height, draw: (y) => [box(IN, y, IN_W, inside.height, 10, fill), ...inside.draw(y)] };
+  return { height: inside.height, draw: (y) => [box({ x: IN, y, w: IN_W, h: inside.height }, fill), ...inside.draw(y)] };
 }
 
 /** Names as the entries of a list the text is wrapped between, a comma after each but the last. */
@@ -136,7 +137,7 @@ export function exchange([left, right], messages, where) {
   const height = messages.length * 42 + 22;
   const [x1, x2] = [IN + END_W + 8, RIGHT - END_W - 8];
   const side = (x, y, { name, ink }) => [
-    box(x, y, END_W, height, 10, PAPER.white, ink, 2),
+    box({ x, y, w: END_W, h: height }, PAPER.white, { stroke: ink, strokeWidth: 2 }),
     say(x + END_W / 2, y + height / 2 + 8, "brick-name", fit(name, "brick-name", END_W - 16, where), { fill: ink, anchor: "middle" }),
   ];
   return {
@@ -174,7 +175,7 @@ export function chain(names, back, where) {
           const x = centre(i) - w / 2;
           const first = y + tall / 2 - (texts[i].length * LINE) / 2 + 20;
           return [
-            box(x, y, w, tall, 10, PAPER.white, PAPER.rule),
+            box({ x, y, w, h: tall }, PAPER.white, { stroke: PAPER.rule }),
             ...texts[i].map((each, k) => say(centre(i), first + k * LINE, "legend", each, { fill: PAPER.title, anchor: "middle" })),
             ...(i > 0 ? arrow(x - LINK + 4, x - 4, y + tall / 2, PAPER.quiet) : []),
           ];
@@ -198,7 +199,7 @@ export function stops(what, where) {
     draw(y) {
       const [cx, cy] = [IN + 24, y + 22];
       return [
-        box(IN, y, IN_W, height, 10, PAPER.gapWash),
+        box({ x: IN, y, w: IN_W, h: height }, PAPER.gapWash),
         `<path d="M${cx - 5} ${cy - 12}H${cx + 5}L${cx + 12} ${cy - 5}V${cy + 5}L${cx + 5} ${cy + 12}H${cx - 5}L${cx - 12} ${cy + 5}V${cy - 5}Z" fill="${PAPER.gap}"/>`,
         line(`M${cx - 5} ${cy}H${cx + 5}`, PAPER.white),
         say(IN + 48, y + 29, "legend", word, { fill: PAPER.gap }),
@@ -233,8 +234,8 @@ export function card({ id, label, number, tag, status, aside, title, ink, sheet 
     draw: (y) => [
       `<g id="${esc(id)}"${status === undefined ? "" : ` data-status="${status}"`} role="group" aria-label="${esc(label)}">`,
       `<title>${esc(label)}</title>`,
-      box(CARD + 3, y + 7, CARD_W, height, 22, PAPER.shadow),
-      box(CARD, y, CARD_W, height, 22, sheet, PAPER.hair),
+      box({ x: CARD + 3, y: y + 7, w: CARD_W, h: height }, PAPER.shadow, { r: 22 }),
+      box({ x: CARD, y, w: CARD_W, h: height }, sheet, { r: 22, stroke: PAPER.hair }),
       ...mark(y),
       tagged(y),
       ...(aside === undefined ? [] : [say(RIGHT, y + 42, "label", aside, { fill: PAPER.quiet, anchor: "end" })]),
@@ -298,6 +299,6 @@ export function cardView({ kicker, title, lead, legend = [], desc, from, parts }
     y += part.height + (part.numbered === undefined ? 0 : BETWEEN);
   }
   const [first, last] = [numbered[0] - 38, numbered.at(-1) + 38];
-  const axis = box(AXIS - 19, first, 38, last - first, 19, PAPER.groundDeep);
+  const axis = box({ x: AXIS - 19, y: first, w: 38, h: last - first }, PAPER.groundDeep, { r: 19 });
   return svgDocument({ width: WIDTH, height: Math.ceil(y + 12), title, desc, from, body: [...head.draw(), axis, ...marks] });
 }

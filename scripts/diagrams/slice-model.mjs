@@ -285,8 +285,8 @@ export function markedCapabilities(repo, projects) {
   return marked;
 }
 
-function checkTest(entry, where, cap, context, codeTexts, errors) {
-  const { repo, projects } = context;
+/** A test of the capability `id`: it runs, it is marked with it, and it names what one of its code files holds. */
+function checkTest(entry, where, { id, codeTexts, repo, projects }, errors) {
   if (!keysOf("test", entry, where, errors)) return;
   if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
@@ -295,7 +295,7 @@ function checkTest(entry, where, cap, context, codeTexts, errors) {
   const hits = declarations(entry.path, text).filter(test => test.title === entry.title);
   if (!isText(entry.title) || hits.length !== 1) return errors.push({ code: "EVIDENCE_TEST_TITLE_ABSENT", where: `${where}:${entry.title}` });
   const [test] = hits;
-  if (!test.markers.includes(cap.id)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${cap.id}` });
+  if (!test.markers.includes(id)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${id}` });
   if (!isText(entry.mentions) || !mentions(test.body, entry.mentions) || !codeTexts.some(code => code?.includes(entry.mentions))) {
     errors.push({ code: "EVIDENCE_TEST_UNLINKED", where: `${where}:${entry.mentions}` });
   }
@@ -309,7 +309,8 @@ function checkReady(cap, where, context, errors) {
     return errors.push({ code: "READY_WITHOUT_EVIDENCE", where });
   }
   const codeTexts = cap.code.map((entry, i) => checkCode(entry, `${where}.code[${i}]`, repo, errors));
-  cap.tests.forEach((entry, i) => checkTest(entry, `${where}.tests[${i}]`, cap, context, codeTexts, errors));
+  const proven = { ...context, id: cap.id, codeTexts };
+  cap.tests.forEach((entry, i) => checkTest(entry, `${where}.tests[${i}]`, proven, errors));
 }
 
 /**

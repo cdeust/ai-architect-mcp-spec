@@ -134,8 +134,9 @@ export function renderLoopBlock(svg) {
   return [LOOP_BEGIN, `![${markdownText(sharedDescription(svg))}](${SHARED_VIEW_PATH})`, LOOP_END].join("\n");
 }
 
-/** `readme` with the block between `begin` and `end` replaced by `block`; refuses a README without exactly one, end after begin. */
-function replaceBlock(readme, begin, end, block, name) {
+/** `readme` with its block `name` replaced: `block` holds the lines it begins and ends with. Refuses a README without exactly one, end after begin. */
+function replaceBlock(readme, name, block) {
+  const [begin, end] = [block.slice(0, block.indexOf("\n")), block.slice(block.lastIndexOf("\n") + 1)];
   const missing = new Error(`README_BLOCK_MISSING: README.md needs exactly one ${name} block`);
   const once = typeof readme === "string" && readme.split(begin).length === 2 && readme.split(end).length === 2;
   if (!once) throw missing;
@@ -187,26 +188,26 @@ export function renderChangeBlock(change, repo) {
 
 /** The README with its change block replaced; refuses a README without exactly one, end after begin. */
 export function withChangeBlock(readme, change, repo) {
-  return replaceBlock(readme, CHANGE_BEGIN, CHANGE_END, renderChangeBlock(change, repo), "spec-change");
+  return replaceBlock(readme, "spec-change", renderChangeBlock(change, repo));
 }
 
 /** The README with its structure block replaced; refuses a README without exactly one, end after begin. */
 export function withStructureBlock(readme, structure, repo) {
-  return replaceBlock(readme, STRUCTURE_BEGIN, STRUCTURE_END, renderStructureBlock(structure, repo), "spec-structure");
+  return replaceBlock(readme, "spec-structure", renderStructureBlock(structure, repo));
 }
 
 /** The README with its slice block replaced; refuses a README without exactly one block, END after BEGIN. */
 export function withReadmeBlock(readme, slice) {
-  return replaceBlock(readme, BEGIN, END, renderReadmeBlock(slice), "spec-slice");
+  return replaceBlock(readme, "spec-slice", renderReadmeBlock(slice));
 }
 
 /** The README with its playbook section replaced; refuses a README without exactly one, end after begin. */
 export function withPlaybookBlock(readme, slice) {
-  return replaceBlock(readme, PLAYBOOK_BEGIN, PLAYBOOK_END, renderPlaybookBlock(slice), "spec-playbook");
+  return replaceBlock(readme, "spec-playbook", renderPlaybookBlock(slice));
 }
 
 /** The README with its generated blocks of the picture and the slice replaced: the picture's, the slice's, the playbook's. */
 export function withReadmeBlocks(readme, slice, svg) {
-  const pictured = replaceBlock(readme, LOOP_BEGIN, LOOP_END, renderLoopBlock(svg), "spec-loop");
+  const pictured = replaceBlock(readme, "spec-loop", renderLoopBlock(svg));
   return withPlaybookBlock(withReadmeBlock(pictured, slice), slice);
 }

@@ -98,7 +98,7 @@
           "programs": [
             ["gate_acceptance", "do the tests notice every planted fault"],
             ["lane_shares", "is every planted fault in exactly one share"],
-            ["gate_run", "did the last test of a change pass"],
+            ["gate_run", "which change is merged, and on which test"],
             ["review_request", "may a review be asked for"],
             ["pull_review", "what a review concludes from its parts"],
             ["review_hold", "does a review hold the merge"],
