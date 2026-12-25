@@ -11,6 +11,7 @@ import subprocess
 import sys
 import unittest
 from unittest import mock
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 
@@ -139,7 +140,8 @@ class FromWhenASweepLooks(unittest.TestCase):
             for filters in (True, False):
                 with self.subTest(name, filters=filters):
                     api = GitHub([run(1, [job(11)])], filters=filters)
-                    api.sweeps.append(sweep_of(at(minutes=1), **changed))
+                    # The newest of all, so that it is the one given where a filter is dropped.
+                    api.sweeps.append(sweep_of(at(seconds=30), **changed))
                     self.assertEqual((played(api)[0], api.started), (0, AGAIN))
 
     def test_the_last_sweep_is_the_newest_of_its_two_events(self):
@@ -149,6 +151,14 @@ class FromWhenASweepLooks(unittest.TestCase):
                     api = GitHub([run(1, [job(11)])], swept=None)
                     api.sweeps += [sweep_of(at(minutes=1), event), sweep_of(at(hours=1), other)]
                     self.assertEqual((played(api), api.started), ((0, []), []))
+
+    def test_the_last_one_of_each_event_is_asked_for_and_no_other(self):
+        """This workflow had 101 runs on 24 December 2026, and a sweep needs one of them."""
+        api = GitHub([])
+        played(api)
+        asked = [urlsplit(path) for path in api.asked if path.startswith(f"actions/workflows/{retry.SELF}/")]
+        self.assertEqual([dict(parse_qsl(one.query)) for one in asked], [
+            {"branch": "main", "event": event, "status": "success", "per_page": "1"} for event in retry.OWN_EVENTS])
 
     def test_the_events_of_a_sweep_are_those_of_its_file(self):
         document = yaml.safe_load((retry.WORKFLOWS / retry.SELF).read_text(encoding="utf-8"))
