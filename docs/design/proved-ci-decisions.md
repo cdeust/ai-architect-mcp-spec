@@ -320,8 +320,8 @@ nothing. GitHub keeps with each run the workflows that it called and the commit 
 that it ran on: GitHub then has that commit in `path` and `sha`, and `refs/pull/<number>/merge` in
 `ref`. A call of a digest has no `ref`; one of a branch, or of the merge of another pull request, has
 its name in `path`. The resolver takes the commit when every call of the run is of the first kind, and
-of one commit. Otherwise nothing is merged, and the run ends red with the way out: merge `main` into
-the branch, or push to it.
+of one commit. Otherwise the run names no pull request and merges nothing. When no other gate of the
+head names this one, the merge is held, with the way out: merge `main` into the branch, or push to it.
 The proof has to be one of these calls, and its job has to have the name of that commit. The first
 version read the commit in the name alone. Its test shows the merge that this allowed
 (`scripts/tests/test_ci_resolver_reads_one_pull_request.py`). Source: the schema
@@ -741,7 +741,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Of the answers of the table, one alone is a failure: the rules of the job are old ones. A pull request that is closed, a draft, or held by its title or a label waits, and the word of each answer says which it is | Proved, any number of labels | `only_old_rules_end_red`, `what_is_not_ready_waits`, `a_failure_is_named`, `what_waits_is_named` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
 | A pull request is merged on its last gate: one of its branch and at its head, that ended well, and that GitHub says ran for it. After one that failed, and while one runs, nothing merges, whatever an older one said. The gates in which GitHub names another pull request count for nothing, and it waits for one of its own | Proved, any number of runs | `merged_on_its_own_gate`, `the_last_one_decides`, `after_a_failure_nothing_merges`, `while_one_runs_nothing_merges`, `its_own_gate_ends_the_wait`, `the_gates_of_others_merge_nothing`, `it_waits_only_for_a_gate`, `named_for_another`, `this_is_all`, `all_is_this` |
-| A last gate that succeeded and in which GitHub names no pull request merges nothing. It called no workflow that is of its commit, so its record says nothing of what it judged | By `judged_commit` of `gate_run.py`, which ends the run red, and its tests | None: which commit a run judged is text that GitHub keeps |
+| A gate in which GitHub names no pull request merges nothing, and keeps none from the merge that its own last gate allows, however new it is and whatever became of it. It holds the merge only when no gate names this pull request, and the notice says so | Proved, any number of runs | `an_unnamed_gate_merges_nothing`, `the_last_one_decides`, `it_waits_only_for_a_gate` |
 | A run of the resolver that is started again looks at what it merged before it stopped, and at no other. When only the time says that it may have merged one, and one of its own is still open, it judges nothing and ends red. Any other run looks at its own pull request first, then at each one that is open on the commit | Proved | `what_it_merged_comes_alone`, `alone_was_merged_here`, `in_doubt_it_ends`, `unsure_is_in_doubt`, `none_that_is_open_is_left_out` |
 | However many pull requests of the commit are held or refused before it, the merge that GitHub made of a ready one is the one that is taken and tested. After a request to merge that got no answer the run judges no other, and it leaves none behind that was merged | Proved, any number of pull requests | `ready_is_taken_after_any_held`, `held_goes_on`, `refused_goes_on`, `without_an_answer_it_stops`, `none_behind_was_merged`, `a_request_behind_was_refused`, `what_it_takes_was_let_in` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
@@ -845,7 +845,9 @@ that were there pass, with the wording of some messages changed. These answers a
   refused as evidence of another change. It was refused as an unreadable report.
 - A pull request that changes what runs the proofs is merged by the owner's hand.
 - A pull request whose gate has no `gate-linux-proofs` is not merged.
-- A gate whose proof is of another commit, or names none, is red.
+- A gate whose proof is of another commit is red. One in which GitHub names no pull request merges
+  nothing, and neither one that runs nor one that failed keeps an older gate, which names this pull
+  request, from its merge.
 - A pull request whose review read another change, against another base, is not merged on that
   review.
 - A resolver that finds the pull request merged tests the commit when it is started again, unless a

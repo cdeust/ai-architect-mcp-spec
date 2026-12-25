@@ -38,6 +38,8 @@ NEW_GATE = "Merge main into the branch, or push to it: a new gate then judges it
 # What is said when the merge waits for a gate, by the answer of the table.
 GATE_WAITS = {
     "none": "no gate of this pull request ran on this head",
+    "unnamed": "no gate on this head says that it is of this pull request, and one does not say of which it is: it did "
+    "not start, it called no workflow, or it called one that is not of the commit that it ran on. " + NEW_GATE,
     "running": "the last gate of this pull request has not ended on this head",
     "failed": "the last gate of this pull request did not succeed on this head. An older one that did is no longer "
     "asked: run the last one again, or push to the branch",
@@ -129,20 +131,21 @@ def gate_of(pr, repository, api):
     gate's own completion will wake the resolver. A pull request that is opened again has a new gate, on a merge with
     main as it is then, so an older one that succeeded stands in for none that failed or still runs. Another pull
     request can have the same commit: that of another branch, of a stranger, or of this branch into another base. Its
-    gate judged another merge, so it is passed over. One that names none may be of this one, and its commit says why."""
+    gate judged another merge, so it is passed over. So is one that names none, however new it is: it merges nothing, and
+    it holds the merge only when no gate names this one."""
     asked = runs_of(repository, Path(GATE).name, pr["head"]["sha"])
     newest_first = sorted(api.records(asked, "workflow_runs"), key=lambda run: run["id"], reverse=True)
-    last = next((run["id"] for run in newest_first if _whose(run, pr, repository) != "another"), None)
-    run, whose, jobs = {}, None, []
+    whose = {run["id"]: _whose(run, pr, repository) for run in newest_first}
+    last = next((number for number, name in whose.items() if name == "this"), None)
+    run, jobs = {}, []
     if last is not None:
         run, jobs = _as_it_ended(f"/repos/{repository}/actions/runs/{last}", api)
-        whose = _whose(run, pr, repository)
     rests_on = PROVED.answer(
         "judged",
-        whose is not None,
+        _whose(run, pr, repository) == "this",
         run.get("status") == "completed",
         run.get("conclusion") == "success",
-        whose == "this",
+        "unnamed" in whose.values(),
     )
     if rests_on in GATE_WAITS:
         raise Held(f"merge held: {GATE_WAITS[rests_on]}")
@@ -171,18 +174,14 @@ def _is_to_end_well(asked, repository, api):
 
 
 def judged_commit(run, repository):
-    """The merge that the gate judged, once GitHub says it, and says that the gate called the proof of it."""
-    calls, told = run.get("referenced_workflows") or [], ran_on(run, repository)
-    require(
-        told is not None or not calls,
-        "source gate calls a workflow that is not of the commit that it ran on, so GitHub does not say what it judged. "
-        + NEW_GATE,
-    )
+    """The merge that a gate of this pull request judged, once GitHub says that it called the proof of it. That it names
+    this pull request says that every workflow that it called is of that merge (`ran_on`)."""
+    calls = run["referenced_workflows"]
     require(
         any(call["path"].startswith(f"{repository}/.github/workflows/{PROOF}@") for call in calls),
         f"source gate proved no decision, as one that started before main required it. {NEW_GATE}",
     )
-    return told[1]
+    return ran_on(run, repository)[1]
 
 
 def required_jobs(commit):

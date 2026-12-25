@@ -53,7 +53,7 @@ Refused: verification_policy/proofs/Reading.antt
  
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -122,5 +122,5 @@
+@@ -127,5 +127,5 @@
  abbrev pub whose_section : Section
  whose_section = record {
 -  name = ascii "whose\t";

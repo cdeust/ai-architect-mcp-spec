@@ -21,9 +21,9 @@ whose_name_fits This = refl
 
 rests_name_fits : (it : Rests) → is_in_line (rests_name it) ≡ true
 rests_name_fits OnNone = refl
+rests_name_fits OnUnnamed = refl
 rests_name_fits OnRunning = refl
 rests_name_fits OnFailed = refl
-rests_name_fits OnUnnamed = refl
 rests_name_fits OnThis = refl
 
 turn_name_fits : (it : Turn) → is_in_line (turn_name it) ≡ true

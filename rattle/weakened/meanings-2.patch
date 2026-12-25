@@ -44,23 +44,22 @@ Refused: verification_policy/proofs/Judges.antt
  abbrev pub mutant : Report → Verdict
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -95,7 +95,4 @@
-     if !it.completed {
+@@ -100,5 +100,5 @@
          return Rests::OnRunning;
--    }
--    if !it.succeeded {
--        return Rests::OnFailed;
      }
-     if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
+-    if it.succeeded { Rests::OnThis } else { Rests::OnFailed }
++    Rests::OnThis
+ }
+ 
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -27,5 +27,5 @@
+@@ -28,5 +28,5 @@
  judged it =
      cond it.is_there
--      (cond it.completed (cond it.succeeded (cond it.names_this OnThis OnUnnamed) OnFailed) OnRunning) OnNone
-+      (cond it.completed (cond it.names_this OnThis OnUnnamed) OnRunning) OnNone
+-      (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
++      (cond it.completed OnThis OnRunning)
+       (cond it.one_is_unnamed OnUnnamed OnNone)
  
- -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -102,5 +102,5 @@

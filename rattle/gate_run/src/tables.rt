@@ -20,9 +20,9 @@ fn rests_name(it: Rests) -> &'static str
 {
     match it {
         Rests::OnNone => "none",
+        Rests::OnUnnamed => "unnamed",
         Rests::OnRunning => "running",
         Rests::OnFailed => "failed",
-        Rests::OnUnnamed => "unnamed",
         Rests::OnThis => "this",
     }
 }
@@ -102,7 +102,7 @@ impl Decision for JudgedTable {
 
     #[total]
     fn title() -> &'static str {
-        "is_there\tcompleted\tsucceeded\tnames_this\tjudged"
+        "is_there\tcompleted\tsucceeded\tone_is_unnamed\tjudged"
     }
 
     #[total]
@@ -116,7 +116,7 @@ impl Decision for JudgedTable {
             is_there: cells[0],
             completed: cells[1],
             succeeded: cells[2],
-            names_this: cells[3],
+            one_is_unnamed: cells[3],
         }))
     }
 }

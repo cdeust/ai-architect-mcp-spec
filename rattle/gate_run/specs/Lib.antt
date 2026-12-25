@@ -6,6 +6,7 @@ from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.gate_run.types use
     Alone, Another, Candidate, Comes, First, GoesOn, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis,
     OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Unsure, Whose
+from Rattle.row_search.specs use finds
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -26,7 +27,8 @@ whose it =
 abbrev pub judged : Last → Rests
 judged it =
     cond it.is_there
-      (cond it.completed (cond it.succeeded (cond it.names_this OnThis OnUnnamed) OnFailed) OnRunning) OnNone
+      (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
+      (cond it.one_is_unnamed OnUnnamed OnNone)
 
 -- A run that GitHub lists for the commit, and what became of it.
 pub record Found : Type 0 where
@@ -37,21 +39,24 @@ pub record Found : Type 0 where
 abbrev pub is_this : Found → Bool
 is_this it = elim (whose it.ran) [ | Another ↦ false | Unnamed ↦ false | This ↦ true ]
 
-abbrev pub is_another : Found → Bool
-is_another it = elim (whose it.ran) [ | Another ↦ true | Unnamed ↦ false | This ↦ false ]
+abbrev pub is_unnamed : Found → Bool
+is_unnamed it = elim (whose it.ran) [ | Another ↦ false | Unnamed ↦ true | This ↦ false ]
 
-abbrev pub said_by : Found → Last
-said_by it = record {
+abbrev pub said_by : Bool → Found → Last
+said_by unnamed it = record {
   is_there = true;
   completed = it.completed;
   succeeded = it.succeeded;
-  names_this = is_this it;
+  one_is_unnamed = unnamed;
 }
 
--- Of runs that are given with the newest first, the first that is not another's. What is older says nothing.
+-- Of runs that are given with the newest first, the first that is this one's. What is older says nothing.
+abbrev pub newest : Bool → List Found → Last
+newest unnamed [] = record { is_there = false; completed = false; succeeded = false; one_is_unnamed = unnamed; }
+newest unnamed (one ∷ older) = cond (is_this one) (said_by unnamed one) (newest unnamed older)
+
 abbrev pub last_of : List Found → Last
-last_of [] = record { is_there = false; completed = false; succeeded = false; names_this = false; }
-last_of (one ∷ older) = cond (is_another one) (last_of older) (said_by one)
+last_of runs = newest (finds is_unnamed runs) runs
 
 -- ---- Which pull request
 
@@ -86,9 +91,9 @@ whose_name This = ascii "this"
 
 abbrev pub rests_name : Rests → List ℕ
 rests_name OnNone = ascii "none"
+rests_name OnUnnamed = ascii "unnamed"
 rests_name OnRunning = ascii "running"
 rests_name OnFailed = ascii "failed"
-rests_name OnUnnamed = ascii "unnamed"
 rests_name OnThis = ascii "this"
 
 abbrev pub turn_name : Turn → List ℕ
@@ -128,14 +133,14 @@ whose_section = record {
 }
 
 abbrev pub judged_cells : Last → List Bool
-judged_cells it = [ it.is_there, it.completed, it.succeeded, it.names_this ]
+judged_cells it = [ it.is_there, it.completed, it.succeeded, it.one_is_unnamed ]
 
 abbrev pub judged_of : (cells : List Bool) → Last
 judged_of cells = record {
   is_there = get_or cells 0 false;
   completed = get_or cells 1 false;
   succeeded = get_or cells 2 false;
-  names_this = get_or cells 3 false;
+  one_is_unnamed = get_or cells 3 false;
 }
 
 abbrev pub judged_answer : (cells : List Bool) → List ℕ
@@ -144,7 +149,7 @@ judged_answer cells = rests_name (judged (judged_of cells))
 abbrev pub judged_section : Section
 judged_section = record {
   name = ascii "judged\t";
-  title = ascii "is_there\tcompleted\tsucceeded\tnames_this\tjudged";
+  title = ascii "is_there\tcompleted\tsucceeded\tone_is_unnamed\tjudged";
   columns = 4;
   answer = judged_answer;
 }

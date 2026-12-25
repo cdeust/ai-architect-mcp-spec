@@ -3,12 +3,12 @@
 //!
 //! A commit can be the head of several pull requests: that of another branch, or of the same branch into another base.
 //! The gate of each judges another merge, and GitHub keeps them all with the commit. `whose` says of one run whether
-//! it is the gate of this pull request, and `judged` what its merge rests on: the last one that is not another's.
+//! it is the gate of this pull request, and `judged` what its merge rests on: the last one that is this one's.
 //! `turn` says which pull request of the commit, or of an earlier attempt, is looked at, or that the run ends since
 //! nothing says which one an earlier attempt merged, and `tried` what comes after each of them. Each is proved to be
 //! its specification. `proofs/Runs.antt` says what they come to over any number of runs and of pull requests: one is
-//! merged only on the last gate that GitHub says ran for it, whatever became of the older ones and of those of the
-//! others, and one that is held keeps no other from its merge.
+//! merged only on the last gate that GitHub says ran for it, whatever became of the older ones, of those of the others
+//! and of those that name nobody, and one that is held keeps no other from its merge.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/gate-run.table.tsv` is that
 //! output, and `.github/claude-review/gate_run.py` reads each decision from there.
@@ -60,15 +60,19 @@ pub fn whose(it: Run) -> Whose
     if it.same_number { Whose::This } else { Whose::Another }
 }
 
-/// What the last run says that is not the gate of another pull request.
+/// The last run that is `This`: the newest, for each new one is of a later merge.
+///
+/// One that is `Unnamed` lets nothing in, and keeps nothing from the gate that is this one's. It did not start, or its
+/// file calls no workflow of its own commit. That file is the one of the merge: `main` has it, or the pull request
+/// changes what judges it, and then a person merges it.
 #[derive(Clone, Copy)]
 pub struct Last {
     /// There is one.
     is_there: bool,
     completed: bool,
     succeeded: bool,
-    /// It is `This`.
-    names_this: bool,
+    /// Another run is `Unnamed`.
+    one_is_unnamed: bool,
 }
 
 /// What the merge rests on.
@@ -76,12 +80,12 @@ pub struct Last {
 pub enum Rests {
     /// Nothing yet: it waits for a gate.
     OnNone,
+    /// Nothing, and one run does not say whose gate it is. A new head has one that does.
+    OnUnnamed,
     /// The last one has not ended, and its end wakes the resolver.
     OnRunning,
     /// It ended without success. An older one that succeeded does not stand in for it.
     OnFailed,
-    /// A run that does not say what it judged, which no merge is made on.
-    OnUnnamed,
     OnThis,
 }
 
@@ -90,15 +94,12 @@ pub fn judged(it: Last) -> Rests
     ensures { result ≡ specs.judged it }
 {
     if !it.is_there {
-        return Rests::OnNone;
+        return if it.one_is_unnamed { Rests::OnUnnamed } else { Rests::OnNone };
     }
     if !it.completed {
         return Rests::OnRunning;
     }
-    if !it.succeeded {
-        return Rests::OnFailed;
-    }
-    if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
+    if it.succeeded { Rests::OnThis } else { Rests::OnFailed }
 }
 
 /// A pull request of the commit, or one that an earlier attempt of this run merged. GitHub keeps a check with the

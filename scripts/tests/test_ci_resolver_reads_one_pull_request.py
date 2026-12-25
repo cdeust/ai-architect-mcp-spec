@@ -30,6 +30,11 @@ FORK = {"full_name": "somebody/a-fork"}
 NO_GATE = "^merge held: no gate of this pull request ran on this head$"
 RUNS = "^merge held: the last gate of this pull request has not ended on this head$"
 FAILED = "^merge held: the last gate of this pull request did not succeed on this head. An older one that did is no longer asked"
+UNNAMED = (
+    "^merge held: no gate on this head says that it is of this pull request, and one does not say of which it is: it did "
+    "not start, it called no workflow, or it called one that is not of the commit that it ran on. Merge main into the "
+    "branch, or push to it: a new gate then judges it$"
+)
 
 
 class OneSourceTests(unittest.TestCase):
@@ -81,8 +86,8 @@ class OneSourceTests(unittest.TestCase):
                 self.held(said, api)
 
     def test_any_two_gates_come_to_the_rule_written_a_second_way(self):
-        """Each fact of a gate is right or wrong, and GitHub names this pull request, another one, or none. Those that
-        are of another one are as if they were not there, and the newest of the others says it all."""
+        """Each fact of a gate is right or wrong, and GitHub names this pull request, another one, or none. The newest
+        that names this one says it all. Without one, a gate that names none is what the merge waits for."""
         ends = ({}, {"status": "queued"}, {"conclusion": "failure"})
         elsewhere = ({"path": "x.yml"}, {"event": "push"}, {"head_repository": FORK}, {"head_branch": "other"},
                      {"head_sha": OLD_HEAD})  # fmt: skip
@@ -105,18 +110,16 @@ class OneSourceTests(unittest.TestCase):
                 else asked.append(int(path.split("/")[6]))
                 or [{**job, "run_id": asked[-1]} for job in gate_jobs()]
             )  # fmt: skip
-            ours = [(500 + place, *one) for place, one in enumerate(pair) if one[0] < len(ends) and one[1] != "another"]
-            last, end, name = ours[-1] if ours else (None, None, None)
+            here = [(500 + place, *one) for place, one in enumerate(pair) if one[0] < len(ends)]
+            last, end, _ = next((one for one in reversed(here) if one[2] == "this"), (None, None, None))
+            alone = UNNAMED if any(name == "unnamed" for *_, name in here) else NO_GATE
             asked = []
             with self.subTest(pair):
-                if (end, name) == (0, "this"):
+                if end == 0:
                     self.assertEqual((ns["gate_of"](api.pr, REPO, api), asked), (PROVED, [last]))
                     continue
-                refused = "^source gate calls a workflow that is not of the commit"
-                said = {None: NO_GATE, 0: refused, 1: RUNS, 2: FAILED}[end]
-                with self.assertRaisesRegex(ns["PostMergeError"], said) as raised:
+                with self.assertRaisesRegex(ns["Held"], {None: alone, 1: RUNS, 2: FAILED}[end]):
                     ns["gate_of"](api.pr, REPO, api)
-                self.assertEqual(isinstance(raised.exception, ns["Held"]), end != 0)
 
     def test_an_event_of_another_repository_or_without_a_run_is_refused(self):
         self.refused("^event repository differs$", {**event(gate_run()), "repository": FORK})
@@ -158,7 +161,6 @@ class OneSourceTests(unittest.TestCase):
         self.merges(**self.judged(*ours))
         self.merges(**self.judged(ours[1]))
         chosen = {"path": f"{gates}gate-proof.yml@{PROVED}", "sha": PROVED}
-        elsewhere = "source gate calls a workflow that is not of the commit that it ran on"
         for name, calls in {
             "of a chosen digest, which has no ref": [chosen],
             "of a chosen digest, beside one of its own": [chosen, *ours],
@@ -177,20 +179,22 @@ class OneSourceTests(unittest.TestCase):
             "of two pull requests": [*ours, *called(PROVED, "gate-proof.yml", ref="refs/pull/8/merge")],
         }.items():
             with self.subTest(name):
-                self.refused(elsewhere, **self.judged(*calls))
-        for calls in (ours[:1], [], None):
+                self.held(UNNAMED, FakeGitHub(**self.judged(*calls)))
+        for calls in ([], None):
             with self.subTest(calls=calls):
-                unproved = "^source gate proved no decision, .* Merge main into the branch, or push to it"
-                self.refused(unproved, gate_runs=[gate_run(referenced_workflows=calls)])
+                self.held(UNNAMED, FakeGitHub(gate_runs=[gate_run(referenced_workflows=calls)]))
+        unproved = "^source gate proved no decision, .* Merge main into the branch, or push to it"
+        self.refused(unproved, **self.judged(ours[0]))
         for sha in (None, "main", PROVED[:39]):
             with self.subTest(sha):
-                self.refused(elsewhere, **self.judged({**ours[1], "sha": sha}))
+                self.held(UNNAMED, FakeGitHub(**self.judged({**ours[1], "sha": sha})))
         for change in ({"path": None}, {"ref": None}, {"path": ours[1]["path"][:-1]}, {"ref": "refs/pull/x/merge"}):
             with self.subTest(change):
-                self.refused(elsewhere, **self.judged({**ours[1], **change}))
-        # One that says nothing takes nothing from a newer one that does, and may itself be the last of this one.
-        self.merges(gate_runs=[gate_run(), gate_run(id=3, referenced_workflows=[chosen])])
-        self.refused(elsewhere, gate_runs=[gate_run(), gate_run(id=900, referenced_workflows=[chosen])])
+                self.held(UNNAMED, FakeGitHub(**self.judged({**ours[1], **change})))
+        # One that says nothing takes nothing from one that does, whichever is newer.
+        for number in (3, 900):
+            with self.subTest(number):
+                self.merges(gate_runs=[gate_run(), gate_run(id=number, referenced_workflows=[chosen])])
         # GitHub says one commit, and a job has the name of another: the proof is not of what was judged.
         self.refused(f"requires exactly one job gate-linux-proofs of {OLD_HEAD} / proof, as the gate.yml of main",
                      **self.judged(*called(OLD_HEAD, "gate-lane.yml", "gate-proof.yml")))

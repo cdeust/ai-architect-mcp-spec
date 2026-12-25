@@ -31,7 +31,7 @@ Refused: verification_policy/src/main.rt
      }
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -137,7 +137,4 @@
+@@ -138,7 +138,4 @@
      ensures { result ≡ specs.turn it }
  {
 -    if it.merged_here {

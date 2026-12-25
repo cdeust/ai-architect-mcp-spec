@@ -16,7 +16,7 @@ Refused: review_hold/src/tables.rt
 
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -187,5 +187,5 @@
+@@ -188,5 +188,5 @@
      }
      if !it.answered {
 -        return Comes::Stops;

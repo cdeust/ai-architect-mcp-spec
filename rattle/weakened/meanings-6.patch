@@ -1,15 +1,35 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+gate_run: meaning of judged: a gate that does not say whose it is lets a merge be made.
 job_retry: meaning of again: a run that somebody cancelled is started again.
 merge_hold: meaning of landing: a run merges by rules that main has no more.
 proof_record: meaning of listed: a commit is proved with a file that differs from the one it has.
 pull_review: meaning of display: a file that nobody can read is named and blocks nothing.
 
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -95,5 +95,5 @@
+ {
+     if !it.is_there {
+-        return if it.one_is_unnamed { Rests::OnUnnamed } else { Rests::OnNone };
++        return if it.one_is_unnamed { Rests::OnThis } else { Rests::OnNone };
+     }
+     if !it.completed {
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -29,5 +29,5 @@
+     cond it.is_there
+       (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
+-      (cond it.one_is_unnamed OnUnnamed OnNone)
++      (cond it.one_is_unnamed OnThis OnNone)
+ 
+ -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -138,5 +138,5 @@

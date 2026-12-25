@@ -189,6 +189,13 @@
       before its jobs and after them, and all of it once more right before the merge (point 15). One
       that still goes on is waited for, whatever its jobs say, and
       one that was started again meanwhile counts as it is now.
+    - GitHub names no pull request in a gate that did not start, or that called no workflow of its own
+      commit: that of a second pull request of the branch, into a base with an older `gate.yml`, is one.
+      It merges nothing. It is not waited for either beside a gate that names this pull request, though
+      it is newer: when it fails, nothing wakes the resolver. If it is of this one after all, GitHub did
+      not start it, or its file is at fault. That file is the one of the merge, so `main` has it, or the
+      pull request changes it, and then the owner merges it. When no gate names this pull request, the
+      merge is held, and the notice of the resolver says why.
     - A check is kept with the commit, whatever pull request it ran for. While that of another one runs
       there, GitHub refuses the merge. So the run that ends lets the resolver judge its own pull request
       first, then each other one that is open on the commit, each by its own gate and its own reviews.
@@ -461,6 +468,7 @@ What they teach:
 | **D** Another pull request on the same commit keeps this one from its review | A review is asked for by the branch, and only of what goes into `main` |
 | **D** Another pull request on the same commit keeps this one from its merge | GitHub refuses the merge while a required check of the other one runs or has failed on the commit: this is its rule, and no setting of it. When that check succeeds, the resolver judges the pull requests that have the commit, one after the other, until it merges one. After a failure, a push to the branch gives a commit of its own |
 | **S** The gate of another pull request passes for that of this one | GitHub names the pull request in the gate, by its number, and `rattle/gate_run` proves that no other gate counts |
+| **D** A newer gate that names no pull request hides the one that lets this one in | It merges nothing and hides none (`the_last_one_decides`), and it holds the merge only when no gate names this pull request (`an_unnamed_gate_merges_nothing`) |
 | **T** An older gate that succeeded hides one that failed since | The last one of the pull request decides, whatever became of those before (`after_a_failure_nothing_merges`) |
 | **T** The last gate is started again while the resolver reads it, or while it reads the reviews | The run is read before its jobs and after them, and the last gate once more right before the merge: it holds the merge unless it ended well by then, and one of another merge is judged anew |
 | **I** A test of a merge gets the token with which its history was read | Only the step that fetches has it. git asks `gh` for it when the server does, and keeps it nowhere |

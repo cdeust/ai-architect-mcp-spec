@@ -144,10 +144,10 @@ class HeldMergeTests(unittest.TestCase):
         waiting = {outcome for outcome, said in says.items() if said.startswith("merge held: ")}
         self.assertEqual({outcome for outcome in says if outcome.startswith("hold_")}, waiting)
         self.assertEqual(set(says) - waiting, {"refuse_old_rules"})
-        # So has every answer of the table about a gate, but the two that name one to judge.
+        # So has every answer of the table about a gate, but the one of a gate that lets the merge be judged.
         table = (ROOT / ".github/claude-review/gate-run.table.tsv").read_text()
         words = {line.split("\t")[-1] for line in table.splitlines() if re.match(r"judged\t[01]", line)}
-        self.assertEqual(words - {"this", "unnamed"}, set(ns["GATE_WAITS"]))
+        self.assertEqual(words - {"this"}, set(ns["GATE_WAITS"]))
         # Beside what the tables say, what GitHub says of the pull request, of its last gate and of the merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]

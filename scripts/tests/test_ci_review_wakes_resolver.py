@@ -3,6 +3,7 @@ which of the review and the gate finishes first (ADR-1127)."""
 
 import contextlib
 import io
+import itertools
 import json
 from pathlib import Path
 import re
@@ -51,6 +52,7 @@ CHECK = "GitHub refused the merge, for a check that main requires has not succee
 NO_GATE = "merge held: no gate of this pull request ran on this head"
 RUNS = "merge held: the last gate of this pull request has not ended on this head"
 FAILED = "merge held: the last gate of this pull request did not succeed on this head"
+UNNAMED = "merge held: no gate on this head says that it is of this pull request, and one does not say of which it is"
 # How the run ends when GitHub refuses a merge for a check that no run is to bring.
 NONE_IS_TO_COME = f"{CHECK}, and no gate and no Pipeline is to end that would bring it. {AGAIN}"
 
@@ -133,23 +135,42 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     def test_an_older_gate_that_succeeded_stands_in_for_no_newer_one(self):
         """A pull request that is closed and opened again at the same head has a new gate, on the main of then."""
-        refused = "source gate calls a workflow that is not of the commit"
-        chosen = {"path": f"{REPO}/.github/workflows/gate-proof.yml@{PROVED}", "sha": PROVED}
         for change, said in (
             ({"conclusion": "failure"}, FAILED),
             ({"conclusion": "cancelled"}, FAILED),
-            ({"conclusion": "startup_failure", "referenced_workflows": []}, FAILED),
             ({"status": "in_progress", "conclusion": None}, RUNS),
-            ({"status": "queued", "conclusion": None, "referenced_workflows": []}, RUNS),
-            ({"referenced_workflows": [chosen]}, refused),
+            ({"status": "queued", "conclusion": None}, RUNS),
         ):
             for waker in (review_run(), pipeline()):
                 for gates in ([gate_run(id=5), gate_run(id=9, **change)], [gate_run(id=9, **change), gate_run(id=5)]):
                     with self.subTest(change=change, waker=waker["name"], first=gates[0]["id"]):
-                        self.held(waker, Github(gates), said, waits=said != refused)
+                        self.held(waker, Github(gates), said)
                         # And an older one of these takes nothing from one that succeeded since.
                         api = Github([{**run, "id": 14 - run["id"]} for run in gates])
                         self.assertEqual((self.resolved(waker, api), api.merges()), (str(PR), [PR]))
+
+    def test_a_gate_that_names_no_pull_request_merges_none_and_keeps_none_from_its_merge(self):
+        """This branch goes into a release too, whose older gate.yml calls no proof: GitHub names no pull request in a
+        run of it, whatever became of it, and it can be newer than the gate of this one. When it fails, nothing wakes
+        the resolver."""
+        chosen = {"path": f"{REPO}/.github/workflows/gate-proof.yml@{PROVED}", "sha": PROVED}
+        ends = (
+            {"status": "queued", "conclusion": None},
+            {"status": "in_progress", "conclusion": None},
+            {"conclusion": "failure"},
+            {"conclusion": "startup_failure"},
+            {"conclusion": "success"},
+        )
+        for end, calls in itertools.product(ends, ([], None, [chosen])):
+            unnamed = gate_run(id=9, referenced_workflows=calls, **end)
+            for waker in (review_run(), pipeline()):
+                with self.subTest(end, calls=calls, waker=waker["name"]):
+                    api = Github([gate_run(id=5), unnamed])
+                    self.assertEqual((self.resolved(waker, api), api.merges()), (str(PR), [PR]))
+                    self.held(waker, Github([unnamed]), UNNAMED)
+                    self.held(waker, Github([gate(8, 5), unnamed]), UNNAMED)
+                    self.held(waker, Github([gate_run(id=5, conclusion="failure"), unnamed]), FAILED)
+                    self.held(waker, Github([gate_run(id=5, status="queued", conclusion=None), unnamed]), RUNS)
 
     def test_the_gate_that_decides_is_read_after_its_jobs(self):
         """GitHub lists a run, and gives its jobs, for a while as its last attempt left them."""
