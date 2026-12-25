@@ -73,6 +73,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote, urlencode
@@ -420,10 +421,10 @@ def sweep(gh: Gh, repo: str, now: datetime, ended: tuple[int, int] | None = None
     """What was done for each run, and whether it could be."""
     of = Sweep(now, last_sweep(gh, repo) or now - REOPENED, ended)
     if ended:
-        yield from dealt_with(ended[0], lambda: woken(gh, repo, of))
+        yield from dealt_with(ended[0], partial(woken, gh, repo, of))
     for run in ended_runs(gh, repo, now):
         if not ended or run["id"] != ended[0]:
-            yield from dealt_with(run["id"], lambda run=run: requeued(gh, repo, run, of))
+            yield from dealt_with(run["id"], partial(requeued, gh, repo, run, of))
 
 
 def main() -> int:
