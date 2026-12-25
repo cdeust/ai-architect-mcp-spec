@@ -44,11 +44,11 @@ Refused: verification_policy/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -55,5 +55,5 @@
-         return if it.only_waited { Kind::Waited } else { Kind::Broken };
+@@ -61,5 +61,5 @@
+         return Kind::Broken;
      }
--    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
-+    if it.cancelled && it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Broken }
+-    if it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Halted }
++    if it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Halted }
  }
  
 --- a/lane_shares/src/main.rt

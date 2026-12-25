@@ -45,7 +45,7 @@ Refused: verification_policy/src/main.rt
      if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -96,5 +96,5 @@
+@@ -102,5 +102,5 @@
      ensures { result ≡ specs.run it }
  {
 -    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }

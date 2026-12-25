@@ -42,7 +42,7 @@ Refused: verification_policy/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -314,5 +314,4 @@
+@@ -327,5 +327,4 @@
  }
  
 -#[never_panics]

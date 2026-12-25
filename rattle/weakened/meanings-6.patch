@@ -1,13 +1,33 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of again: a run that somebody cancelled is started again.
 merge_hold: meaning of landing: a run merges by rules that main has no more.
 proof_record: meaning of listed: a commit is proved with a file that differs from the one it has.
 pull_review: meaning of display: a file that nobody can read is named and blocks nothing.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -138,5 +138,5 @@
+     ensures { result ≡ specs.again it }
+ {
+-    if !it.some_stopped || (it.ended_cancelled && it.some_halted) {
++    if !it.some_stopped {
+         return Request::Nothing;
+     }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -51,5 +51,5 @@
+ abbrev pub again : Evidence → Request
+ again it =
+-    cond (both it.some_stopped (cond (is_called_off it) false true))
++    cond it.some_stopped
+       (cond (cond it.too_old true it.no_attempt_left) Person
+         (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -214,5 +214,5 @@

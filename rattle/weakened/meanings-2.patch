@@ -63,7 +63,7 @@ Refused: verification_policy/proofs/Judges.antt
  -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -96,5 +96,5 @@
+@@ -102,5 +102,5 @@
      ensures { result ≡ specs.run it }
  {
 -    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
@@ -79,7 +79,7 @@ Refused: verification_policy/proofs/Judges.antt
 -      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
 +    cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
  
- abbrev pub again : Evidence → Request
+ -- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -63,5 +63,5 @@

@@ -37,12 +37,16 @@ the last sweep that succeeded and this one, so once for each attempt.
 
 What a job is, whether somebody waits for a run and what is asked for it are read from a table
 that a proved program prints (rattle/job_retry, docs/design/proved-ci-decisions.md): over any
-number of jobs, one request at most, never for a job that failed by itself, for a run GitHub
-runs no more or for a pull request that is closed. This program reads the facts.
+number of jobs, one request at most, never for a job that failed by itself, for a run that somebody
+cancelled or that GitHub runs no more, or for a pull request that is closed. This program reads the
+facts.
 
 A run whose job had no machine ends `failure`, even when that job is its only bad one (run
-51193174365 of this repository). One that ends `cancelled` was cancelled whole, by a person
-or for a newer commit, and is left as it is.
+51193174365 of this repository). An attempt after the first ends `cancelled` when it only copied
+such a job, whose turn is next, whatever failed beside it (attempt 2 of the run 51537229102 of
+ai-architect-mcp-codebase). GitHub says `cancelled` too of a run that a person or a newer commit
+cancelled. That one is left as it is: a job of it was cancelled, and GitHub does not say that it
+found no machine for that job.
 
 Same program as the machine part of architect-os's scripts/ci_job_retry.py.
 Sources: https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run
@@ -157,32 +161,40 @@ def file_of(run: Record) -> str:
     return str(run.get("path")).rpartition("/")[2]
 
 
-def ended_runs(
-    gh: Gh, repo: str, of: dict[str, str], since: datetime, until: datetime
-) -> list[Record]:
-    """Every run of that kind that failed, created in the period."""
-    period = f"{written(since)}..{written(until)}"
-    query = "&".join(f"{name}={value}" for name, value in of.items())
-    where = f"repos/{repo}/actions/runs?{query}&status=failure&created={period}"
+def runs_of(gh: Gh, asked: str, since: datetime, until: datetime) -> list[Record]:
+    """Every run created in the period that GitHub gives for this question. One may be there twice."""
+    where = f"{asked}&created={written(since)}..{written(until)}"
     count = int(gh([f"{where}&per_page=1", "--jq", ".total_count"]))
     if count > SEARCH and until - since > timedelta(seconds=1):
         middle = since + (until - since) // 2
-        # The two halves share a second, so a run may be read twice: it is kept once.
-        halves = [(since, middle), (middle, until)]
-        found = [run for half in halves for run in ended_runs(gh, repo, of, *half)]
-        return list({run["id"]: run for run in found}.values())
+        # The two halves share a second.
+        return [*runs_of(gh, asked, since, middle), *runs_of(gh, asked, middle, until)]
     fields = "id, event, head_branch, conclusion, run_attempt, created_at, updated_at"
     fields += ", head_sha, head_repository: .head_repository.full_name, path, referenced_workflows"
     jq = f".workflow_runs[] | {{{fields}}}"
     found = rows(gh([f"{where}&per_page={PER_PAGE}", "--paginate", "--jq", jq]))
     if any(type(run.get("id")) is not int or type(run.get("run_attempt")) is not int for run in found):
         raise RetryError("protocol")
+    return found
+
+
+def ended_badly(run: Record) -> bool:
+    """True for a run that failed, and for one that ended cancelled when it was started again. A first
+    attempt copies no job: it ends so because one of its own was cancelled, and starts nothing."""
+    end = run.get("conclusion")
+    return end == "failure" or (end == "cancelled" and run["run_attempt"] > 1)
+
+
+def ended_runs(gh: Gh, repo: str, of: dict[str, str], since: datetime, until: datetime) -> list[Record]:
+    """Every run of that kind that ended badly, created in the period."""
+    query = "&".join(f"{name}={value}" for name, value in of.items())
+    asked = [f"repos/{repo}/actions/runs?{query}&status={end}" for end in ("failure", "cancelled")]
+    found = {run["id"]: run for one in asked for run in runs_of(gh, one, since, until)}
     # The branch asked for is a name: a pull request from the `main` of a fork has it too. Its
     # repository tells it apart. The others are read again: a filter the API dropped would let a
     # run in.
     kept = {"head_repository": repo, "head_branch": MAIN} if of is MAIN_RUNS else dict(PULL_RUNS)
-    kept["conclusion"] = "failure"
-    return [run for run in found if kept.items() <= run.items()]
+    return [run for run in found.values() if kept.items() <= run.items() and ended_badly(run)]
 
 
 def last_sweep(gh: Gh, repo: str) -> datetime | None:
@@ -202,7 +214,9 @@ def jobs_of(gh: Gh, repo: str, run: Record, attempts: str) -> list[Record]:
     found = rows(gh([endpoint, "--paginate", "--jq", jq]))
     if any(type(job.get("id")) is not int for job in found):
         raise RetryError("protocol")
-    return [{**job, "file": file_of(run)} for job in found]
+    # A job that no machine ran has the number 0, and its copy none: 159279558257 and 159296886824 of
+    # ai-architect-mcp-codebase.
+    return [{**job, "file": file_of(run), "runner_id": job["runner_id"] or 0} for job in found]
 
 
 def found_none(gh: Gh, repo: str, job: Record) -> bool:
@@ -214,8 +228,8 @@ def found_none(gh: Gh, repo: str, job: Record) -> bool:
 
 def kind(job: Record, no_machine: bool | Callable[[], bool]) -> str:
     """What the job is to the run: "done", "waited" for one that did not succeed and failed for nothing
-    else, "stopped" when no machine ran it, "broken". `no_machine` is asked only of a job whose kind
-    depends on it."""
+    else, "stopped" when no machine ran it, "halted" when somebody cancelled it, "broken". `no_machine`
+    is asked only of a job whose kind depends on it."""
     conclusion = job.get("conclusion")
     refusal = AGGREGATES.get((job["file"], job["name"]))
     return PROVED.answer(
@@ -241,8 +255,8 @@ def kinds(gh: Gh, repo: str, run: Record) -> list[tuple[Record, str]]:
             return True
         if run["run_attempt"] == 1:
             return False
-        # An attempt lists the jobs it did not run too, each a copy with another id, the times of
-        # the original and none of its annotations (run 51194495549 of architect-os, attempts 1
+        # An attempt lists the jobs it did not run too, each a copy with another id, the end of the
+        # original and none of its annotations (run 51194495549 of architect-os, attempts 1
         # and 2, read on 23 December 2026). The original has them.
         said[:] = said or jobs_of(gh, repo, run, "all")
         same = [one for one in said if all(one[k] == job[k] for k in ("name", "completed_at"))]
@@ -256,7 +270,7 @@ def kinds(gh: Gh, repo: str, run: Record) -> list[tuple[Record, str]]:
 def queue_again(gh: Gh, repo: str, run: Record, now: datetime) -> str | None:
     """Ask for a machine again, for a job with those that depend on it, or for each at once when
     nothing else is wrong with the run: that request starts every failed job. None when every job
-    had its machine."""
+    had its machine, or when somebody cancelled the run."""
     jobs = kinds(gh, repo, run)
     # The one that has waited longest first.
     stopped = sorted(
@@ -266,7 +280,9 @@ def queue_again(gh: Gh, repo: str, run: Record, now: datetime) -> str | None:
         "again",
         len(stopped) > 0,
         len(stopped) > 1,
-        PROVED.some(jobs, lambda one: one[1] == "broken"),
+        PROVED.some(jobs, lambda one: one[1] in ("broken", "halted")),
+        run["conclusion"] == "cancelled",
+        PROVED.some(jobs, lambda one: one[1] == "halted"),
         now >= moment(run.get("created_at")) + REOPENED,
         run["run_attempt"] > RERUNS,
     )

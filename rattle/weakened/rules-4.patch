@@ -36,7 +36,7 @@ Refused: review_hold/src/main.rt
      }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -77,5 +77,5 @@
+@@ -83,5 +83,5 @@
      ensures { result ≡ specs.newer it }
  {
 -    if it.began_later && it.of_pull_request && it.same_repository && !it.of_another { Answer::Yes } else { Answer::No }

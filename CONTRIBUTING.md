@@ -542,7 +542,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   program names these jobs and that step (`AGGREGATES`), and a test holds the
   list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
-  Runner". A run that a person or a newer commit cancelled stays as it is.
+  Runner". A run that a person or a newer commit cancelled stays as it is:
+  one of its jobs was cancelled without that annotation.
   The end of each run that asks for macOS wakes it, and an hourly schedule
   catches an end that was lost. It has no count of its own: GitHub runs a run
   again for 30 days and 50 times, and past that the log says that a person

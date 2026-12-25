@@ -124,10 +124,16 @@ architect-os runs). It starts at once: it waited already, and a place in the que
   `Require`: any check may have one (review of pull request 518). Beside any other, they start one
   at a time, the one that has waited longest first, and the end of each attempt wakes the program
   for the next. GitHub lists the jobs an attempt did not run as copies, without the annotation (run
-  51194495549 of architect-os, attempts 1 and 2), so the program reads the original's.
+  51194495549 of architect-os, attempts 1 and 2), so the program reads the original's. The copy of a
+  job without a machine has no number of a machine, where the original has 0, and GitHub calls that
+  attempt `cancelled`, not failed (run 51537229102 of ai-architect-mcp-codebase, attempt 2). The first
+  version read the failed runs alone and the number 0, so the second of two such jobs never had its
+  turn.
 - *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
-  failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
-  ends `cancelled` and not `failure`, and is left as it is.
+  failure of the code passes for one. A run that a person or a newer commit cancelled ends `cancelled`
+  too, and is left as it is: a job of it was cancelled, and GitHub does not say that it had no machine
+  for that one. Such a job is `halted`, and of a run that ended cancelled with one, nothing starts. A
+  first attempt copies no job, so one that ended cancelled is not looked into.
 - *Which run.* Those of `main`, and those of the head of an open pull request. Of a pull request, only
   the last run of a workflow that lets a newer one cancel the older (`cancel-in-progress`): one that is
   closed and opened again has a second run at the same head, and the first, started again, would be the

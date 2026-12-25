@@ -1,11 +1,11 @@
 //! What is started again after a run that failed, each decision for every combination of what GitHub says of it.
 //!
-//! `job` says what one job of the run is: done, failed, failed for the jobs it waits for, or stopped because GitHub
-//! found no machine for it. `newer` says whether another run of the workflow stands for this one, `run` whether anyone
+//! `job` says what one job of the run is: done, failed, failed for the jobs it waits for, stopped because GitHub found no
+//! machine for it, or halted because somebody cancelled it. `newer` says whether another run of the workflow stands for this one, `run` whether anyone
 //! waits for the run, and `again` what is asked of GitHub: nothing, one job with those that depend on it, or every
 //! failed job. Each is proved to be its specification. `proofs/Requests.antt` says what they come to together, over any
 //! number of jobs and of runs: a job that failed by itself is never asked for, a run that GitHub runs no more never is,
-//! and neither is one that would cancel a newer run.
+//! and neither is one that somebody cancelled or that would cancel a newer run.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_job_retry.table.tsv` is that output, and
 //! `scripts/ci_job_retry.py` reads each decision from there.
@@ -23,7 +23,10 @@ pub enum Kind {
     Waited,
     /// No machine ran it.
     Stopped,
-    /// It failed by itself, or somebody cancelled it.
+    /// It was cancelled, and GitHub does not say that it found no machine for it: a person or a newer run cancelled it,
+    /// or its time was over.
+    Halted,
+    /// It failed by itself.
     Broken,
 }
 
@@ -54,7 +57,10 @@ pub fn job(it: Job) -> Kind
     if it.failed {
         return if it.only_waited { Kind::Waited } else { Kind::Broken };
     }
-    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
+    if !it.cancelled {
+        return Kind::Broken;
+    }
+    if it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Halted }
 }
 
 /// Another run of a workflow that lets the newer run of a pull request cancel the older one, on a branch of the same
@@ -117,8 +123,12 @@ pub struct Evidence {
     some_stopped: bool,
     /// More than one is.
     several_stopped: bool,
-    /// Some job is broken.
+    /// Some job is broken or halted.
     some_broken: bool,
+    /// GitHub says that the run ended cancelled. It says so of an attempt that only copied a job without a machine, and
+    /// of one that somebody cancelled.
+    ended_cancelled: bool,
+    some_halted: bool,
     too_old: bool,
     no_attempt_left: bool,
 }
@@ -127,7 +137,7 @@ pub struct Evidence {
 pub fn again(it: Evidence) -> Request
     ensures { result ≡ specs.again it }
 {
-    if !it.some_stopped {
+    if !it.some_stopped || (it.ended_cancelled && it.some_halted) {
         return Request::Nothing;
     }
     if it.too_old || it.no_attempt_left {
@@ -144,6 +154,7 @@ fn job_name(it: Kind) -> &'static str
         Kind::Done => "done",
         Kind::Waited => "waited",
         Kind::Stopped => "stopped",
+        Kind::Halted => "halted",
         Kind::Broken => "broken",
     }
 }
@@ -270,7 +281,7 @@ struct EvidenceTable;
 impl Decision for EvidenceTable {
     ghost name = { specs.again_section.name };
     ghost title = { specs.again_section.title };
-    ghost columns = { 5 };
+    ghost columns = { 7 };
     ghost answer = { specs.again_answer };
 
     #[total]
@@ -280,12 +291,12 @@ impl Decision for EvidenceTable {
 
     #[total]
     fn title() -> &'static str {
-        "some_stopped\tseveral_stopped\tsome_broken\ttoo_old\tno_attempt_left\tagain"
+        "some_stopped\tseveral_stopped\tsome_broken\tended_cancelled\tsome_halted\ttoo_old\tno_attempt_left\tagain"
     }
 
     #[total]
     fn columns() -> usize {
-        5
+        7
     }
 
     #[total]
@@ -294,8 +305,10 @@ impl Decision for EvidenceTable {
             some_stopped: cells[0],
             several_stopped: cells[1],
             some_broken: cells[2],
-            too_old: cells[3],
-            no_attempt_left: cells[4],
+            ended_cancelled: cells[3],
+            some_halted: cells[4],
+            too_old: cells[5],
+            no_attempt_left: cells[6],
         }))
     }
 }

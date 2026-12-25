@@ -25,7 +25,7 @@ Refused: review_hold/src/tables.rt
      if it.merged { Comes::Takes } else { Comes::GoesOn }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -96,5 +96,5 @@
+@@ -102,5 +102,5 @@
      ensures { result ≡ specs.run it }
  {
 -    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }

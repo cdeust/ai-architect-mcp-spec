@@ -42,11 +42,17 @@ def asks_for_macos(name, all_documents):
     return False
 
 
-def wakes(condition, event, conclusion):
-    """The `if` of the job, a list of equalities joined by ||."""
-    values = {"github.event_name": event, "github.event.workflow_run.conclusion": conclusion}
-    parts = [re.fullmatch(r"([\w.]+) == '(\w+)'", part.strip()) for part in condition.split("||")]
-    return any(values[part[1]] == part[2] for part in parts)
+def wakes(condition, event, conclusion, attempt=1):
+    """The `if` of the job: comparisons with a text or a number, joined by && and, at the outside, by ||."""
+    of = "github.event.workflow_run"
+    values = {"github.event_name": event, f"{of}.conclusion": conclusion, f"{of}.run_attempt": attempt}
+
+    def holds(part):
+        name, is_text, text, number = re.fullmatch(r"([\w.]+) (?:(==) '(\w+)'|> (\d+))", part.strip()).groups()
+        return values[name] == text if is_text else (values[name] or 0) > int(number)
+
+    anyone = [part.strip().removeprefix("(").removesuffix(")") for part in condition.split("||")]
+    return any(all(holds(one) for one in part.split("&&")) for part in anyone)
 
 
 def runs_whatever_became_of_one(job):
@@ -132,9 +138,12 @@ def problems(document, all_documents):
     checkout = re.fullmatch(r"actions/checkout@[0-9a-f]{40}", one["steps"][0].get("uses", ""))
     if not checkout or [{k: v for k, v in step.items() if k != "uses"} for step in one["steps"]] != STEPS:
         found.append("runs something else than the program of the default branch")
-    if any(wakes(one["if"], "workflow_run", ended) for ended in ("success", "cancelled", "skipped")) or not all(
-        wakes(one["if"], event, ended)
-        for event, ended in (("workflow_run", "failure"), ("schedule", None))
+    left = ("success", "skipped", "cancelled")
+    if any(wakes(one["if"], "workflow_run", ended) for ended in left) or not all(
+        wakes(one["if"], event, ended, attempt)
+        for event, ended, attempt in (
+            ("workflow_run", "failure", 1), ("workflow_run", "cancelled", 2), ("schedule", None, None)
+        )
     ):
         found.append("wakes for the wrong runs")
     return found
@@ -229,6 +238,8 @@ class Wiring(unittest.TestCase):
             ("the succeeded too", lambda d: d["jobs"]["retry"].update(
                 {"if": d["jobs"]["retry"]["if"] + " || github.event.workflow_run.conclusion == 'success'"}),
              "wakes for the wrong runs"),
+            ("each that was cancelled", lambda d: d["jobs"]["retry"].update(
+                {"if": d["jobs"]["retry"]["if"].replace(" > 1", " > 0")}), "wakes for the wrong runs"),
         ):
             with self.subTest(name):
                 changed = copy.deepcopy(self.document)

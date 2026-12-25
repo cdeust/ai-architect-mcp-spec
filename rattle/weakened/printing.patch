@@ -45,14 +45,13 @@ Refused: verification_policy/proofs/Lib.antt
  }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -319,4 +319,5 @@
+@@ -332,4 +332,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
--}
 +    print(&output());
 +    0
-+}
+ }
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -180,4 +180,5 @@

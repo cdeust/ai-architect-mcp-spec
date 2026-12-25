@@ -171,7 +171,9 @@ class GitHub:
 
 class Machines(GitHub):
     """A GitHub that starts the job it is asked for: the next attempt holds that job as `later` says it
-    ends, and a copy of each other one, with another id and without its annotations."""
+    ends, and a copy of each other one, with another id and without its annotations. The copy of one that
+    had no machine has `null` for the 0 of the original, and GitHub ends an attempt with a copy of a cancelled
+    job `cancelled`, whatever failed beside it (attempt 2 of the run 51537229102 of ai-architect-mcp-codebase)."""
 
     def __init__(self, one, later):
         super().__init__([one])
@@ -183,10 +185,13 @@ class Machines(GitHub):
         started = next(held for held in one["jobs"] if held["id"] == identity)
         one["before"] = [*one.get("before", []), *one["jobs"]]
         turn = 100 * one["run_attempt"]
-        one["jobs"] = [self.later.pop(0) if held is started else {**held, "id": turn + held["id"], "note": None}
-                       for held in one["jobs"]]
+        copies = [{**held, "id": turn + held["id"], "note": None, "runner_id": held["runner_id"] or None}
+                  for held in one["jobs"] if held is not started]
+        one["jobs"] = [self.later.pop(0), *copies]
         one["run_attempt"] += 1
-        one["conclusion"] = "failure" if any(held["conclusion"] != "success" for held in one["jobs"]) else "success"
+        bad = {held["conclusion"] for held in one["jobs"]} - {"success"}
+        cut = any(held["conclusion"] == "cancelled" for held in copies)
+        one["conclusion"] = "cancelled" if cut else "failure" if bad else "success"
         return ""
 
 
@@ -309,11 +314,12 @@ class WhatStartsAgain(unittest.TestCase):
     def test_the_proved_table_decides_and_a_question_it_does_not_answer_is_an_error(self):
         # rattle/job_retry proves the table; what the program asks for is what the table says.
         path = ROOT / "scripts/ci_job_retry.table.tsv"
-        for row, other, expected in (("again\t1\t0\t0\t0\t0\tone_job", "nothing", []),
-                                     ("again\t1\t0\t0\t0\t0\tone_job", "all_failed", ["actions/runs/1/rerun-failed-jobs"]),
+        for row, other, expected in (("again\t1\t0\t0\t0\t0\t0\t0\tone_job", "nothing", []),
+                                     ("again\t1\t0\t0\t0\t0\t0\t0\tone_job", "all_failed",
+                                      ["actions/runs/1/rerun-failed-jobs"]),
                                      ("job\t0\t0\t0\t1\t1\t1\t1\tstopped", "broken", []),
                                      ("run\t0\t1\t1\t0\t1", "0", []),
-                                     ("again\t1\t0\t0\t0\t0\tone_job", None, None)):
+                                     ("again\t1\t0\t0\t0\t0\t0\t0\tone_job", None, None)):
             text = path.read_text()
             self.assertEqual(text.count(f"{row}\n"), 1)
             changed = f"{row.rpartition(chr(9))[0]}\t{other}\n" if other else ""
@@ -370,8 +376,6 @@ class WhatDoesNot(unittest.TestCase):
             ("failed, with the words", job(11, conclusion="failure")),
             ("skipped, with the words", job(11, conclusion="skipped")),
             ("past its time, with the words", job(11, conclusion="timed_out")),
-            # GitHub gives 0 for the machine of a job that found none (run 51082036587).
-            ("cancelled, with nothing said of its machine", job(11, runner=None)),
         ):
             with self.subTest(name):
                 api = GitHub([run(1, [one]), on_main(2, [{**one, "id": 12}])])

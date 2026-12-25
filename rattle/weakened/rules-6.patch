@@ -1,11 +1,13 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_run: rule of turn: a merge that can be another run's is taken for this one's while one is open.
+job_retry: rule of again: a run that somebody cancelled is started again.
 merge_hold: rule of request: a row has the answer of other cells.
 proof_record: rule of listed: a commit is proved with a file that differs from the one it has.
 pull_review: rule of display: a file that nobody can read is named and blocks nothing.
 
 Refused: gate_run/src/main.rt
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/tables.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
@@ -19,6 +21,15 @@ Refused: pull_review/src/main.rt
 +        return Turn::Alone;
      }
      if it.is_own {
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -138,5 +138,5 @@
+     ensures { result ≡ specs.again it }
+ {
+-    if !it.some_stopped || (it.ended_cancelled && it.some_halted) {
++    if !it.some_stopped {
+         return Request::Nothing;
+     }
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
 @@ -231,6 +231,6 @@

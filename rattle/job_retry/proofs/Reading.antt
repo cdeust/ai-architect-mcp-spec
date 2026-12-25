@@ -7,7 +7,7 @@ from Rattle.job_retry.specs use
     job_section, newer, newer_cells, newer_of, newer_section, run, run_cells, run_of, run_section,
     table
 from Rattle.job_retry.types use
-    AllFailed, Broken, Done, Evidence, Job, Kind, Newer, Nothing, OneJob, Person, Request, Run,
+    AllFailed, Broken, Done, Evidence, Halted, Job, Kind, Newer, Nothing, OneJob, Person, Request, Run,
     Stopped, Waited
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
@@ -21,6 +21,7 @@ job_name_fits : (it : Kind) → is_in_line (job_name it) ≡ true
 job_name_fits Done = refl
 job_name_fits Waited = refl
 job_name_fits Stopped = refl
+job_name_fits Halted = refl
 job_name_fits Broken = refl
 
 again_name_fits : (it : Request) → is_in_line (again_name it) ≡ true

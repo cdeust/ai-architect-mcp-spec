@@ -34,7 +34,7 @@ Refused: review_hold/proofs/Holds.antt
    of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -96,5 +96,5 @@
+@@ -102,5 +102,5 @@
      ensures { result ≡ specs.run it }
  {
 -    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
@@ -49,7 +49,7 @@ Refused: review_hold/proofs/Holds.antt
 -      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
 +      (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
  
- abbrev pub again : Evidence → Request
+ -- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -185,5 +185,5 @@
