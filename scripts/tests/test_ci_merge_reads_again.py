@@ -8,7 +8,6 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from resolver_played import (
     BRANCH,
-    HEAD,
     MERGED,
     PR,
     REPO,
