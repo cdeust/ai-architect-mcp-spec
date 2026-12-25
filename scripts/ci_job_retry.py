@@ -111,6 +111,8 @@ PASSED = ("success", "neutral", "skipped")
 # Which runs a sweep reads: those of the default branch, and those of the pull requests.
 MAIN_RUNS = {"branch": MAIN}
 PULL_RUNS = {"event": "pull_request"}
+# What starts this program on the default branch: the events of job-retry.yml.
+OWN_EVENTS = ("schedule", "workflow_run")
 # How a workflow says that the newer run of a pull request cancels the older one. No other run is
 # cancelled so: test_ci_job_retry.py holds the workflows to the forms that are read here.
 # source: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
@@ -208,11 +210,15 @@ def ended_badly(run: Record) -> bool:
     return end == "failure" or (end == "cancelled" and run["run_attempt"] > 1)
 
 
+def of_main(repo: str, run: Record) -> bool:
+    """True for a run of the default branch. A branch is a name: a pull request from the `main` of a fork has it
+    too, and its repository tells it apart."""
+    return (run.get("head_repository"), run.get("head_branch")) == (repo, MAIN)
+
+
 def may_start(repo: str, run: Record) -> bool:
-    """True for a run of the default branch, or of a pull request, that ended badly. A branch is a name: a pull
-    request from the `main` of a fork has it too, and its repository tells it apart."""
-    of_main = (run.get("head_repository"), run.get("head_branch")) == (repo, MAIN)
-    return (of_main or run.get("event") == PULL_RUNS["event"]) and ended_badly(run)
+    """True for a run of the default branch, or of a pull request, that ended badly."""
+    return (of_main(repo, run) or run.get("event") == PULL_RUNS["event"]) and ended_badly(run)
 
 
 def ended_runs(gh: Gh, repo: str, now: datetime) -> list[Record]:
@@ -237,11 +243,20 @@ def as_it_ended(gh: Gh, repo: str, ended: tuple[int, int]) -> Record:
     return run
 
 
+def is_a_sweep(repo: str, run: Record) -> bool:
+    """True for a run of this program that succeeded. A pull request can give job-retry.yml an event of its own, from
+    a branch that it names `main`: such a run has the file and the branch of a sweep, and began when its author
+    wanted."""
+    return of_main(repo, run) and run.get("event") in OWN_EVENTS and run.get("conclusion") == "success"
+
+
 def last_sweep(gh: Gh, repo: str) -> datetime | None:
-    query = f"branch={MAIN}&status=success&per_page=1"
-    jq = ".workflow_runs[] | {created_at}"
-    found = rows(gh([f"repos/{repo}/actions/workflows/{SELF}/runs?{query}", "--jq", jq]))
-    return moment(found[0].get("created_at")) if found else None
+    """When the last sweep that succeeded began. GitHub is asked for one run of each event, and what it gives is read
+    again: with a filter that it dropped, the answer is that no sweep is known, and all that ended is read."""
+    asked = [{**MAIN_RUNS, "event": event, "status": "success", "per_page": 1} for event in OWN_EVENTS]
+    where = [f"repos/{repo}/actions/workflows/{SELF}/runs?{urlencode(one)}" for one in asked]
+    found = [run for one in where for run in rows(gh([one, "--jq", f".workflow_runs[] | {{{RUN}}}"]))]
+    return max((moment(run.get("created_at")) for run in found if is_a_sweep(repo, run)), default=None)
 
 
 def jobs_of(gh: Gh, repo: str, run: Record, attempts: str) -> list[Record]:

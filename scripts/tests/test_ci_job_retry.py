@@ -111,6 +111,12 @@ def pull_of(one):
     return pull(head=one["head_sha"], branch=one["head_branch"], repo=one["head_repository"]["full_name"], **named)
 
 
+def sweep_of(created_at, event="schedule", repo=REPO, conclusion="success"):
+    """A run of job-retry.yml on a branch called main."""
+    return {"created_at": created_at, "event": event, "conclusion": conclusion, "head_branch": "main",
+            "head_repository": repo and {"full_name": repo}}
+
+
 class GitHub:
     """The part of the REST API the program reads, and what it was asked to start. Each pull request is open on the
     head of its run, unless `pulls` are given. `unlisted` are the runs that no list has yet."""
@@ -118,9 +124,9 @@ class GitHub:
     def __init__(self, runs, pulls=None, swept=at(minutes=30), refused=(), filters=True, unlisted=()):
         self.runs, self.refused, self.filters, self.unlisted = runs, refused, filters, set(unlisted)
         self.pulls = [pull_of(one) for one in runs if one["event"] == "pull_request"] if pulls is None else pulls
-        self.sweeps = [{"created_at": at(minutes=1), "conclusion": "failure", "head_branch": "main"}]
+        self.sweeps = [sweep_of(at(minutes=1), conclusion="failure")]
         if swept:
-            self.sweeps.append({"created_at": swept, "conclusion": "success", "head_branch": "main"})
+            self.sweeps.append(sweep_of(swept))
         self.started, self.asked = [], []
 
     def __call__(self, args):
@@ -169,7 +175,8 @@ class GitHub:
 
     def rows(self, path, query):
         if path == ["actions", "workflows", "job-retry.yml", "runs"]:
-            return "workflow_runs", self.search(self.sweeps, query, True)
+            latest = sorted(self.sweeps, key=lambda one: one["created_at"], reverse=True)
+            return "workflow_runs", self.search(latest, query, self.filters)
         if path[:2] == ["actions", "workflows"] and path[3:] == ["runs"]:
             if query.keys() != {"event", "branch", "created", "per_page"} or not query["created"].startswith(">="):
                 raise AssertionError(query)

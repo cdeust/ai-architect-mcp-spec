@@ -12,9 +12,12 @@ import sys
 import unittest
 from unittest import mock
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_ci_job_retry import (  # noqa: E402
     HEAD, OLDER, REPO, Clock, GitHub, Machines, at, called, job, on_main, pull, ran, retry, run,
+    sweep_of,
 )
 
 AGAIN = ["actions/jobs/11/rerun"]
@@ -61,7 +64,7 @@ class TheRunThatWokeTheSweep(unittest.TestCase):
         api = GitHub([run(1, [job(11)], updated_at=at(minutes=2))], unlisted=[1])
         self.assertEqual((played(api), api.started), ((0, []), []))
         api.unlisted = set()
-        api.sweeps.insert(0, {"created_at": at(minutes=1), "conclusion": "success", "head_branch": "main"})
+        api.sweeps.append(sweep_of(at(minutes=1)))
         # No other sweep looks into it any more.
         self.assertEqual((played(api), api.started), ((0, []), []))
         self.assertEqual((played(api, (1, 1))[0], api.started), (0, AGAIN))
@@ -117,6 +120,39 @@ class TheRunThatWokeTheSweep(unittest.TestCase):
         status, lines = played(api, (1, 1))
         self.assertEqual((status, lines[0]), (1, "::error title=Job retry::run 1: CalledProcessError"))
         self.assertEqual(api.started, ["actions/jobs/12/rerun"])
+
+
+class FromWhenASweepLooks(unittest.TestCase):
+    """The run of the pull request ended 5 minutes ago, and the last sweep began 30 minutes ago."""
+
+    def test_a_run_of_this_workflow_that_a_pull_request_made_is_no_sweep(self):
+        """A pull request can add an event of its own to job-retry.yml, from a branch that it names `main`: its run
+        has the file, the branch and the end of a sweep, and began when its author wanted."""
+        made = (
+            ("from a fork", {"event": "pull_request", "repo": "someone/r"}),
+            ("from here", {"event": "pull_request"}),
+            ("from a repository that is gone", {"event": "pull_request", "repo": None}),
+            ("with the event of a sweep", {"event": "schedule", "repo": "someone/r"}),
+        )
+        for name, changed in made:
+            # GitHub can drop a filter: what it gives is read again.
+            for filters in (True, False):
+                with self.subTest(name, filters=filters):
+                    api = GitHub([run(1, [job(11)])], filters=filters)
+                    api.sweeps.append(sweep_of(at(minutes=1), **changed))
+                    self.assertEqual((played(api)[0], api.started), (0, AGAIN))
+
+    def test_the_last_sweep_is_the_newest_of_its_two_events(self):
+        for event in retry.OWN_EVENTS:
+            for other in retry.OWN_EVENTS:
+                with self.subTest(event, other=other):
+                    api = GitHub([run(1, [job(11)])], swept=None)
+                    api.sweeps += [sweep_of(at(minutes=1), event), sweep_of(at(hours=1), other)]
+                    self.assertEqual((played(api), api.started), ((0, []), []))
+
+    def test_the_events_of_a_sweep_are_those_of_its_file(self):
+        document = yaml.safe_load((retry.WORKFLOWS / retry.SELF).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(document[True]), sorted(retry.OWN_EVENTS))
 
 
 class OneRunThatCannotBeRead(unittest.TestCase):

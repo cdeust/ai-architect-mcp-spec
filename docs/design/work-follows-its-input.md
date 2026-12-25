@@ -153,6 +153,10 @@ architect-os runs). It starts at once: it waited already, and a place in the que
   list at 02:08:25, not yet at 02:08:23). The first version read the lists alone, so a sweep that was given
   one without that run succeeded, and every later one passed the run over. For the same reason each sweep
   that waits has its turn (`queue: max`): cancelled by a newer one, it would leave its run to the lists.
+- *Which sweep was the last.* A run of this repository, on `main`, started by one of the two events of the
+  file. The first version asked for the last run of the file on a branch called `main`. A pull request from
+  the `main` of a fork can give the file an event of its own: its run has that name and that branch, and
+  the runs that ended before it began were passed over.
 - *What it costs.* A run is looked into once for each attempt, so the history adds nothing but
   the pages of its list.
 - *What it cannot read.* Any error while one run is looked into is named in the log, stops no other run, and
