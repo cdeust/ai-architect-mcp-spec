@@ -683,7 +683,7 @@ class WhatFails(unittest.TestCase):
             with self.subTest(name):
                 api = GitHub([one, run(2, [job(12)])])
                 lines = swept(api)
-                self.assertEqual(lines[0], "::error title=Job retry::run 1: RetryError")
+                self.assertEqual(lines[0], "::error title=Job retry::run 1: GitHub gave an answer of another shape")
                 self.assertEqual(api.started, ["actions/jobs/12/rerun"])
 
     def test_a_list_that_is_not_runs_ends_the_sweep(self):

@@ -20,6 +20,7 @@ from test_ci_job_retry import (  # noqa: E402
 AGAIN = ["actions/jobs/11/rerun"]
 # The run whose end woke the sweep, as the workflow gives it: its number, and its attempt. The schedule has none.
 SCHEDULE = ("", "")
+TOO_OLD = "GitHub still gave it as it was before its end, and the next sweep reads it again"
 
 
 def played(github, ended=SCHEDULE):
@@ -89,7 +90,7 @@ class TheRunThatWokeTheSweep(unittest.TestCase):
             with self.subTest(name):
                 api = GitHub([run(1, [job(11)], **changed), run(2, [job(12)])], unlisted=[1])
                 status, lines = played(api, (1, attempt))
-                self.assertEqual((status, lines[0]), (1, "::error title=Job retry::run 1: RetryError"))
+                self.assertEqual((status, lines[0]), (1, f"::error title=Job retry::run 1: {TOO_OLD}"))
                 self.assertEqual(api.started, ["actions/jobs/12/rerun"])
 
     def test_one_that_somebody_started_again_since_is_no_error(self):

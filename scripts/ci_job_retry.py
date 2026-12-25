@@ -132,10 +132,14 @@ PER_PAGE = 100
 SHA = re.compile(r"[0-9a-f]{40}")
 # source: operational bound on one `gh api` call, the one of ci_review_budget.py.
 GH_TIMEOUT_SECONDS = 60
+SHAPE = "GitHub gave an answer of another shape"
 
 
 class RetryError(ValueError):
-    """The run metadata does not have the documented shape, or is older than what the event says."""
+    """The run metadata does not have the documented shape, or is older than what the event says.
+
+    Its words are this program's own, so the log can have them. Those of any other error can be GitHub's, and a line
+    of the log can be a command."""
 
 
 class Sweep(NamedTuple):
@@ -162,13 +166,13 @@ def rows(text: str) -> list[Record]:
     # A text of GitHub can hold U+2028 or U+0085. jq writes them as they are, and splitlines() would end a line there.
     found = [json.loads(line) for line in text.split("\n") if line.strip()]
     if any(not isinstance(row, dict) for row in found):
-        raise RetryError("protocol")
+        raise RetryError(SHAPE)
     return found
 
 
 def moment(text: Any) -> datetime:
     if not isinstance(text, str):
-        raise RetryError("protocol")
+        raise RetryError(SHAPE)
     return datetime.fromisoformat(text)
 
 
@@ -193,7 +197,7 @@ def runs_of(gh: Gh, asked: str, since: datetime, until: datetime) -> list[Record
     jq = f".workflow_runs[] | {{{RUN}}}"
     found = rows(gh([f"{where}&per_page={PER_PAGE}", "--paginate", "--jq", jq]))
     if any(type(run.get("id")) is not int or type(run.get("run_attempt")) is not int for run in found):
-        raise RetryError("protocol")
+        raise RetryError(SHAPE)
     return found
 
 
@@ -229,7 +233,7 @@ def as_it_ended(gh: Gh, repo: str, ended: tuple[int, int]) -> Record:
     number, attempt = ended
     [run] = rows(gh([f"repos/{repo}/actions/runs/{number}", "--jq", f"{{status, {RUN}}}"]))
     if (run["run_attempt"], run["status"] == "completed") < (attempt, True):
-        raise RetryError("older than its end")
+        raise RetryError("GitHub still gave it as it was before its end, and the next sweep reads it again")
     return run
 
 
@@ -249,7 +253,7 @@ def jobs_of(gh: Gh, repo: str, run: Record, attempts: str) -> list[Record]:
     endpoint = f"repos/{repo}/actions/runs/{run['id']}/jobs?filter={attempts}&per_page={PER_PAGE}"
     found = rows(gh([endpoint, "--paginate", "--jq", jq]))
     if any(type(job.get("id")) is not int for job in found):
-        raise RetryError("protocol")
+        raise RetryError(SHAPE)
     # A job that no machine ran has the number 0, and its copy none: 159279558257 and 159296886824 of
     # ai-architect-mcp-codebase.
     return [{**job, "file": file_of(run), "runner_id": job["runner_id"] or 0} for job in found]
@@ -343,7 +347,7 @@ def on_open_pull(gh: Gh, repo: str, run: Record) -> bool:
     branch can be put on the same commit, and what becomes of its own says nothing of this run."""
     head = run.get("head_sha")
     if not isinstance(head, str) or not SHA.fullmatch(head):
-        raise RetryError("protocol")
+        raise RetryError(SHAPE)
     told, fields = ran_on(run, repo), "{state, sha: .head.sha, branch: .head.ref, of: .head.repo.full_name}"
     if told is not None:
         asked = [f"repos/{repo}/pulls/{told[0]}", "--jq", fields]
@@ -411,7 +415,8 @@ def dealt_with(number: int, step: Callable[[], str | None]) -> Iterator[tuple[bo
     try:
         done = step()
     except Exception as error:  # any: one kind left out would stop every later sweep at the same run
-        yield False, f"::error title=Job retry::run {number}: {type(error).__name__}"
+        cause = error if isinstance(error, RetryError) else type(error).__name__
+        yield False, f"::error title=Job retry::run {number}: {cause}"
     else:
         if done:
             yield True, done
