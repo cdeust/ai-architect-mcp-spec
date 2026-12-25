@@ -74,8 +74,9 @@ def judges(name, all_documents, within=""):
 
 
 def aggregates(all_documents):
-    """The jobs of that kind in the runs a sweep may start again, each with its steps."""
-    return {(one["name"], shown): steps for name, one in all_documents.items()
+    """The jobs of that kind in the runs a sweep may start again, by the file of the workflow and by name, each with
+    its steps."""
+    return {(name, shown): steps for name, one in all_documents.items()
             if set(triggers(one)) != {"workflow_call"} and asks_for_macos(name, all_documents)
             for shown, steps in judges(name, all_documents)}
 
@@ -92,7 +93,7 @@ def refuses_first(steps, name):
 
 # The job that runs whatever became of the others and fails for none of them: it signs how each one ended
 # (tested-receipt.yml), so a machine that one lacked does not make it red.
-SIGNS = ("Pipeline after merge", "receipt / sign")
+SIGNS = ("pipeline-after-merge.yml", "receipt / sign")
 STEPS = [
     {
         "name": "Checkout trusted default branch",
@@ -181,10 +182,10 @@ class Wiring(unittest.TestCase):
             with self.subTest(condition):
                 changed = copy.deepcopy(self.all)
                 changed["gate.yml"]["jobs"]["late"] = {"needs": list(named), "if": condition, "steps": []}
-                self.assertEqual(set(aggregates(changed)) - set(found), {("gate", "late")} if is_found else set())
+                self.assertEqual(set(aggregates(changed)) - set(found), {("gate.yml", "late")} if is_found else set())
         changed = copy.deepcopy(self.all)
         changed["gate.yml"]["jobs"]["gate-linux"]["name"] = "the judge"
-        self.assertEqual(set(aggregates(changed)) - set(found), {("gate", "the judge")})
+        self.assertEqual(set(aggregates(changed)) - set(found), {("gate.yml", "the judge")})
 
     def test_the_job_that_signs_how_the_others_ended_fails_for_none_of_them(self):
         write = aggregates(self.all)[SIGNS][0]

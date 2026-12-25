@@ -781,7 +781,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Two lists of mutants are the same | `mutantsDigest`, SHA-256 | Equal digests are taken for equal lists |
 | A file turns mutation off for more than one line, and the reason of a directive | `blanketDisables`, one regular expression | One fact each |
 | How many lanes the change asks for | `delivery-gate.json`: 2.06 s for a changed line, 2.93 s for a mutant, 223 s for a lane, measured on 23 December 2026 | The time of a run. Any count gives whole shares |
-| What GitHub says of a run, a job, its steps and its annotations; which copy of a job is the original | `ci_job_retry.py` | The facts of a job. The names of the jobs that wait for others are held to the workflows by a test |
+| What GitHub says of a run, a job, its steps and its annotations; which copy of a job is the original | `ci_job_retry.py` | The facts of a job. The jobs that wait for others, each by the file of its workflow and its name, are held to the workflows by a test |
 | Which runs a sweep reads | `ended_runs`, `last_sweep` | That a run is looked into at all |
 | Which runs may stand for one | `replaced` of `ci_job_retry.py`: the runs of the same workflow and branch since it began, when the file of that workflow in `main` lets a newer one cancel an older. A test reads every workflow and holds it to the forms that the program reads. GitHub's `referenced_workflows` gives the number of the pull request; when it gives none, the branch is all that is known | The facts of `newer` of `job_retry` |
 | The tables of a section, without quoted and fenced ones | `section-tables.ts`, `requirement-definitions.ts` | The cells |

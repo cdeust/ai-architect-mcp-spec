@@ -9,6 +9,7 @@ the program asks GitHub to do. The workflow that starts it has its own cases
 
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from io import StringIO
 import json
 from pathlib import Path
@@ -38,8 +39,24 @@ def at(**ago):
     return (NOW - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+@cache
+def named_in(file):
+    """The name of a workflow, that of its file when it has none, and whether it gives a title to its runs."""
+    flow = yaml.safe_load(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    return flow.get("name", str(file.relative_to(ROOT))), "run-name" in flow
+
+
+def named_by_github(one):
+    """What GitHub gives as the `name` of a run and as the `workflow_name` of each of its jobs: the title of the run
+    when the workflow has a `run-name`, and else the name of the workflow (run 51668544113 of ai-architect-mcp-codebase,
+    a review: "PR Review claude/lost-jobs-179810785710995 ab187025bc76b9f2647f50175bb526c36c625bc2"). The file of a pull
+    request is the one that it has: `titled` says that it gives a title there."""
+    name, has_title = named_in(ROOT / one["path"])
+    return one["display_title"] if has_title or one.get("titled") else name
+
+
 def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
-    return {"id": identity, "workflow_name": "gate", "name": name, "conclusion": conclusion, "runner_id": runner,
+    return {"id": identity, "name": name, "conclusion": conclusion, "runner_id": runner,
             "completed_at": at(minutes=ended), "note": note,
             "steps": None if steps is None else [{"name": "Checkout", "conclusion": "success"}] * steps}
 
@@ -61,9 +78,14 @@ def run(identity, jobs, **changed):
         "id": identity, "event": "pull_request", "head_branch": f"feat/{identity}", "conclusion": "failure",
         "run_attempt": 1, "created_at": at(hours=1), "updated_at": at(minutes=5), "head_sha": HEAD,
         "head_repository": {"full_name": REPO}, "path": ".github/workflows/gate.yml", "jobs": jobs,
-        "referenced_workflows": [],
+        "referenced_workflows": [], "display_title": "ci: a change",
     }
     return {**fields, **changed}
+
+
+def in_file(file, identity, jobs, **changed):
+    """A run of another workflow of the pull request."""
+    return run(identity, jobs, path=f".github/workflows/{file}", **changed)
 
 
 def on_main(identity, jobs, **changed):
@@ -126,7 +148,8 @@ class GitHub:
             return "workflow_runs", [{k: v for k, v in one.items() if k not in ("jobs", "before")} for one in found]
         if path[:2] == ["actions", "runs"] and path[3:] == ["jobs"]:
             of = next(one for one in self.runs if one["id"] == int(path[2]))
-            return "jobs", {"latest": [], "all": of.get("before", [])}[query["filter"]] + of["jobs"]
+            found = {"latest": [], "all": of.get("before", [])}[query["filter"]] + of["jobs"]
+            return "jobs", [{**one, "workflow_name": named_by_github(of)} for one in found]
         if path[0] == "check-runs" and path[2:] == ["annotations"]:
             jobs = (one for held in self.runs for one in [*held.get("before", []), *held["jobs"]])
             note = next(one["note"] for one in jobs if one["id"] == int(path[1]))
@@ -196,13 +219,14 @@ class WhatStartsAgain(unittest.TestCase):
         lanes = [job(11, "gate-lane-1"), job(12, "gate-lane-2"), ran(13, "gate-lane-3")]
         self.started([run(1, [*lanes, judge(10)])], ["actions/runs/1/rerun-failed-jobs"])
         self.started([run(1, [lanes[0], lanes[2], judge(10)])], ["actions/jobs/11/rerun"])
-        merge = judge(10, "merge", ["Require the test jobs of this run"], workflow_name="Pipeline")
-        self.started([run(1, [*lanes, merge])], ["actions/runs/1/rerun-failed-jobs"])
+        merge = judge(10, "merge", ["Require the test jobs of this run"])
+        self.started([in_file("pipeline.yml", 1, [*lanes, merge])], ["actions/runs/1/rerun-failed-jobs"])
         # Before a tag, the job that says whether the proof is that of the tested commit runs without the proof too.
-        for (workflow, name), step in retry.AGGREGATES.items():
-            with self.subTest(workflow=workflow, job=name):
-                stands = judge(10, name, [step], workflow_name=workflow)
-                self.started([run(1, [*lanes, stands])], ["actions/runs/1/rerun-failed-jobs"])
+        for (file, name), step in retry.AGGREGATES.items():
+            for titled in (False, True):
+                with self.subTest(file=file, job=name, titled=titled):
+                    of = in_file(file, 1, [*lanes, judge(10, name, [step])], titled=titled)
+                    self.started([of], ["actions/runs/1/rerun-failed-jobs"])
 
     def test_a_job_that_failed_at_its_own_work_keeps_them_apart(self):
         lanes = [job(11, "gate-lane-1", ended=9), job(12, "gate-lane-2")]
@@ -215,7 +239,6 @@ class WhatStartsAgain(unittest.TestCase):
             ("a check whose step begins alike", [ran(13, "contract", "failure", failed=["Require a signed contract"])]),
             ("a judge that asks for something else", [judge(10, failed=["Require a signed contract"])]),
             ("another job with a step of that name", [judge(13, "contract")]),
-            ("a job of that name in another workflow", [judge(10, workflow_name="Pipeline")]),
             ("a judge that says no step of its failure", [judge(10, failed=())]),
             ("another job that says none", [judge(13, "contract", ())]),
             ("a judge cancelled at that step", [judge(10, conclusion="cancelled")]),
@@ -223,6 +246,11 @@ class WhatStartsAgain(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.started([run(1, [*lanes, *others])], ["actions/jobs/11/rerun"])
+        # What a workflow is called does not say which one it is: this run has the name of the gate.
+        for titled in (False, True):
+            with self.subTest("a job of that name in another workflow", titled=titled):
+                other = in_file("pipeline.yml", 1, [*lanes, judge(10)], titled=titled, display_title="gate")
+                self.started([other], ["actions/jobs/11/rerun"])
 
     def test_beside_any_other_bad_job_the_one_that_waited_longest_starts_alone(self):
         # The request that starts them together would start the other one too.

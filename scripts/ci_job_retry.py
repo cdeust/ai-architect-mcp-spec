@@ -81,14 +81,14 @@ MAIN = "main"
 # How the annotation of a job that GitHub gave no machine begins: read on the job gate-macos of
 # the run 51082036587 of this repository, 22 December 2026.
 NO_MACHINE = "The job was not acquired by Runner"
-# The jobs that wait for others, whatever became of them, by workflow and by name, and the step
-# with which each refuses to go on without one. Failed there, it failed for the others and not
-# for the commit. test_ci_job_retry_workflow.py holds this table to the workflows.
+# The jobs that wait for others, whatever became of them, by the file of their workflow (`file_of`)
+# and by name, and the step with which each refuses to go on without one. Failed there, it failed for
+# the others and not for the commit. test_ci_job_retry_workflow.py holds this table to the workflows.
 AGGREGATES = {
-    ("gate", "gate-linux"): "Require all producers",
-    ("Pipeline", "merge"): "Require the test jobs of this run",
-    ("Pipeline", "proof of the tested commit"): "Require the jobs that say what was tested and proved",
-    ("Pipeline after merge", "pipeline / proof of the tested commit"): (
+    ("gate.yml", "gate-linux"): "Require all producers",
+    ("pipeline.yml", "merge"): "Require the test jobs of this run",
+    ("pipeline.yml", "proof of the tested commit"): "Require the jobs that say what was tested and proved",
+    ("pipeline-after-merge.yml", "pipeline / proof of the tested commit"): (
         "Require the jobs that say what was tested and proved"
     ),
 }
@@ -151,6 +151,12 @@ def written(time: datetime) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def file_of(run: Record) -> str:
+    """The file of its workflow. What GitHub gives as the name of a workflow is the title of the run
+    when the file has a `run-name`, and the file of a pull request is the one that it has."""
+    return str(run.get("path")).rpartition("/")[2]
+
+
 def ended_runs(
     gh: Gh, repo: str, of: dict[str, str], since: datetime, until: datetime
 ) -> list[Record]:
@@ -187,15 +193,16 @@ def last_sweep(gh: Gh, repo: str) -> datetime | None:
 
 
 def jobs_of(gh: Gh, repo: str, run: Record, attempts: str) -> list[Record]:
-    """The jobs of the run: of its last attempt ("latest"), or of every one ("all")."""
-    fields = "id, workflow_name, name, conclusion, runner_id, completed_at, steps: (.steps | length)"
+    """The jobs of the run: of its last attempt ("latest"), or of every one ("all"). Each has the file of
+    its workflow, which GitHub says of the run alone."""
+    fields = "id, name, conclusion, runner_id, completed_at, steps: (.steps | length)"
     fields += ', failed: [.steps[]? | select(.conclusion == "failure") | .name]'
     jq = f".jobs[] | {{{fields}}}"
     endpoint = f"repos/{repo}/actions/runs/{run['id']}/jobs?filter={attempts}&per_page={PER_PAGE}"
     found = rows(gh([endpoint, "--paginate", "--jq", jq]))
     if any(type(job.get("id")) is not int for job in found):
         raise RetryError("protocol")
-    return found
+    return [{**job, "file": file_of(run)} for job in found]
 
 
 def found_none(gh: Gh, repo: str, job: Record) -> bool:
@@ -210,7 +217,7 @@ def kind(job: Record, no_machine: bool | Callable[[], bool]) -> str:
     else, "stopped" when no machine ran it, "broken". `no_machine` is asked only of a job whose kind
     depends on it."""
     conclusion = job.get("conclusion")
-    refusal = AGGREGATES.get((job["workflow_name"], job["name"]))
+    refusal = AGGREGATES.get((job["file"], job["name"]))
     return PROVED.answer(
         "job",
         conclusion in PASSED,
@@ -293,7 +300,7 @@ def replaced(gh: Gh, repo: str, run: Record) -> bool:
     this one. A branch can have a pull request into each base, and the runs of one cancel none of
     another. One of which GitHub does not give the number is taken for the same: started again, it
     could cancel the newer one."""
-    workflow = WORKFLOWS / str(run.get("path")).rpartition("/")[2]
+    workflow = WORKFLOWS / file_of(run)
     if run.get("event") != PULL_RUNS["event"] or not workflow.is_file():
         return False
     if not CANCELS.search(workflow.read_text(encoding="utf-8")):

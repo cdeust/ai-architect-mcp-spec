@@ -114,8 +114,10 @@ architect-os runs). It starts at once: it waited already, and a place in the que
   starts with it. GitHub takes one request for a run that has ended: for one job, or for every
   failed one. When each bad job of the run had no machine they start together, and a job that failed
   only for want of them does not count: `gate-linux` is red when a lane had no machine, and would
-  have made the lanes start one after the other. It is known by its workflow, its name and its first
-  step, which asks for the jobs it needs, and by no other step having failed (`AGGREGATES`). The
+  have made the lanes start one after the other. It is known by the file of its workflow, its name and
+  its first step, which asks for the jobs it needs, and by no other step having failed (`AGGREGATES`).
+  The name of a workflow says nothing: GitHub gives the title of the run in its place when the file has
+  a `run-name`, and a pull request runs its own file. The
   jobs that say whether the proof is of the tested commit run whatever became of the proof, and are
   known the same way. A test reads the workflows for the jobs that run when one they need did not
   succeed, so a new one is noticed. The first version knew it by a step whose name begins with
