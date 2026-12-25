@@ -1,18 +1,26 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of touches: a place that ends before a changed line touches it.
+gate_run: meaning of whose: the gate of another pull request is one of this one.
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
 proof_record: meaning of entry: a path is counted whatever its mode.
+pull_review: meaning of admission: a head is reviewed again and nobody asked.
+review_hold: meaning of passed_over: an attempt that failed is passed over.
+review_request: meaning of admitted: a pull request of Dependabot starts a model.
 story_points: meaning of amount: an amount counts under any header.
 verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Properties.antt
 
@@ -34,13 +42,31 @@ Refused: verification_policy/proofs/Properties.antt
 +touches it = answer it.begins_by_last
  
  -- A test saw it, or the source says why no test can.
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -62,5 +62,5 @@
+         return Whose::Unnamed;
+     }
+-    if it.same_number { Whose::This } else { Whose::Another }
++    Whose::This
+ }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -23,5 +23,5 @@
+ abbrev pub whose : Run → Whose
+ whose it =
+-    cond (fits it) (cond it.names_one (cond it.same_number This Another) Unnamed) Another
++    cond (fits it) (cond it.names_one This Unnamed) Another
+ 
+ -- ---- All of them
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -54,5 +54,5 @@
-         return if it.only_waited { Kind::Waited } else { Kind::Broken };
+@@ -61,5 +61,5 @@
+         return Kind::Broken;
      }
--    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
-+    if it.cancelled && it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Broken }
+-    if it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Halted }
++    if it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Halted }
  }
  
 --- a/job_retry/specs/Lib.antt
@@ -72,7 +98,7 @@ Refused: verification_policy/proofs/Properties.antt
  abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -48,5 +48,5 @@
+@@ -49,5 +49,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -106,6 +132,52 @@ Refused: verification_policy/proofs/Properties.antt
 +entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
  
  abbrev pub and : Bool → Bool → Bool
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -54,3 +54,3 @@
+     }
+-    if it.head_reviewed && !it.asked_again { Admission::Reviewed } else { Admission::Review }
++    Admission::Review
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -21,3 +21,3 @@
+       (cond it.budget_left
+-        (cond it.head_reviewed (cond it.asked_again Review Reviewed) Review)
++        Review
+         Spent)
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -38,3 +38,3 @@
+ {
+-    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
++    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
+ }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -19,3 +19,3 @@
+ passed_over it =
+-    cond it.budget_skipped Yes (cond it.budget_ended_well (cond it.input_skipped Yes No) No)
++    cond it.budget_skipped Yes (cond it.input_skipped Yes No)
+ 
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -31,5 +31,5 @@
+     ensures { result ≡ specs.admitted it }
+ {
+-    if !it.dependabot && (it.trusted || it.its_app) { Answer::Yes } else { Answer::No }
++    if it.trusted || it.its_app { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -15,5 +15,5 @@
+ -- What Dependabot opens is judged elsewhere, whatever else GitHub says of its account.
+ abbrev pub admitted : Opener → Answer
+-admitted it = cond it.dependabot No (cond it.trusted Yes (cond it.its_app Yes No))
++admitted it = cond it.trusted Yes (cond it.its_app Yes No)
+ 
+ abbrev pub candidate : Pull → Answer
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

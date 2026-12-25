@@ -1,12 +1,19 @@
 {
+  "facts": {
+    "layers": { "list": "architecture.layers" },
+    "attempts": { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS" },
+    "reply_retries": { "path": "packages/orchestration/src/types/state/verification-plan.ts", "symbol": "REVIEW_REPLY_RETRIES" },
+    "hosted_revisions": { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS" },
+    "plan_revisions": { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS" }
+  },
   "architecture": {
     "title": "Which package may use which?",
-    "lead": "Six layers. A package uses only packages of the layers below its own; the number after a name is its layer. One draft of a section shows the way down.",
+    "lead": "{layers} layers. A package uses only packages of the layers below its own; the number after a name is its layer. One draft of a section shows the way down, and the layer it does not pass through.",
     "layers": [
       {
         "title": "What a host runs",
         "packages": [
-          { "package": "mcp-server", "says": "The MCP tools over stdio: start a run, take each result, serve the handoffs." },
+          { "package": "mcp-server", "says": "The tools a host calls, over the protocol MCP: start a run, take each result, serve the handoffs." },
           { "package": "skill", "says": "What a Claude Code host follows to carry out the actions of the server." }
         ],
         "draft": { "says": "submit_action_result receives it from the host.", "path": "packages/mcp-server/src/tools/submit-action-result.ts", "symbol": "submit_action_result" }
@@ -14,9 +21,10 @@
       {
         "title": "Evals and companions",
         "packages": [
-          { "package": "benchmark", "says": "Prompt evals, calibration and the pass-rate gate." },
+          { "package": "benchmark", "says": "Tests of the prompts, with their pass mark, and measures of how reliable each judge is." },
           { "package": "ecosystem-adapters", "says": "Clients for Codebase and Cortex, a judge's prompt, and the queue of model calls left to the host." }
-        ]
+        ],
+        "draft": { "says": "It does not pass here.", "path": "packages/mcp-server/src/tools/submit-action-result.ts", "passes": false }
       },
       {
         "title": "The pipeline",
@@ -48,18 +56,75 @@
         ],
         "draft": { "says": "scorePenalty() gives each broken rule its weight.", "path": "packages/core/src/domain/hard-output-rule.ts", "symbol": "export function scorePenalty(" }
       }
-    ]
+    ],
+    "starts": {
+      "path": "packages/mcp-server/src/tool-profiles.ts",
+      "title": "How the server starts",
+      "says": "It is one program. The word after --profile says which tools it offers to the host that starts it.",
+      "code": [{ "symbol": "return \"full\";" }, { "symbol": "if (profile === \"full\") return true;" }, { "symbol": "return !INTERNAL_SET.has(toolName);" }, { "symbol": "return VERIFIER_SET.has(toolName);" }],
+      "profiles": [
+        {
+          "profile": "full",
+          "says": "Every tool: the runs, the checks of a document, and what shows the state of the server. A host that says nothing gets this set.",
+          "hosts": [["Claude Code", ".mcp.json"], ["the .mcpb package", "manifest.json"]]
+        },
+        {
+          "profile": "agent",
+          "says": "The same, without the tools that show the state of the server."
+        },
+        {
+          "profile": "verifier",
+          "says": "No run and no model: fixed rules read a document you already have.",
+          "list": "VERIFIER_TOOL_NAMES",
+          "tools": ["validate_prd_section", "validate_prd_document"],
+          "hosts": [["Codex", ".codex-plugin/plugin.json"], ["Gemini CLI", "gemini-extension.json"]]
+        }
+      ]
+    },
+    "proofs": {
+      "path": "rattle/tables.tsv",
+      "title": "Decisions that are proved",
+      "says": "The folder rattle/ holds small programs in Rattle, a language with a proof checker. Each one prints a table of answers; the code reads the table and holds no rule of its own.",
+      "groups": [
+        {
+          "title": "Read by the packages above",
+          "programs": [
+            ["story_points", "does a table have a column of story points"],
+            ["verification_policy", "how a run ends, from its verdicts"]
+          ]
+        },
+        {
+          "title": "Read by the checks of a change",
+          "programs": [
+            ["gate_acceptance", "do the tests notice every planted fault"],
+            ["lane_shares", "is every planted fault in exactly one share"],
+            ["gate_run", "which change is merged, and on which test"],
+            ["review_request", "may a review be asked for"],
+            ["pull_review", "what a review concludes from its parts"],
+            ["review_hold", "does a review hold the merge"],
+            ["merge_hold", "must the merge wait"],
+            ["proof_record", "does an earlier proof still count"],
+            ["job_retry", "must a job start again"]
+          ]
+        }
+      ]
+    }
   },
   "run": {
     "title": "Who does what in a run?",
-    "lead": "Spec decides one action at a time and the host carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service; it keeps its runs and its own measures on the local disk.",
+    "lead": "Spec decides one action at a time and the host, the program that runs Claude, carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service. It keeps its runs and its own measures on the local disk. The only programs it may start are git, to read the commits of a finished change, and the compiler of TypeScript, when a claim comes with code to check.",
+    "reaches": [
+      { "path": "packages/mcp-server/src/implementation-review.ts", "symbol": "await execute(executable, [" },
+      { "path": "packages/benchmark/calibration/code-oracle.ts", "symbol": "tscVersion = execFileSync(tscBin.command, " },
+      { "path": "packages/benchmark/calibration/frozen-baseline.ts", "symbol": "execSync(\"git rev-parse HEAD\"" }
+    ],
     "parts": [
       {
         "title": "The loop of every run",
         "steps": [
           {
             "by": "Host", "title": "Start the run",
-            "says": "The host sends your request. For a planning run it adds the Step, and can add the accepted intent and what Codebase observed.",
+            "says": "The host sends your request. For a planning run it adds the Step, the piece of work to plan, and can add the accepted intent and what Codebase, the tool that reads code, observed.",
             "exchange": [{ "from": "Host", "carries": "start_pipeline" }],
             "example": {
               "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
@@ -68,12 +133,12 @@
             "stop": "a planning run's request is not its accepted intent",
             "code": [
               { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "\"start_pipeline\"" },
-              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "plan_intent_mismatch" }
+              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "return planRefusal(\"plan_intent_mismatch\");" }
             ]
           },
           {
             "by": "Spec", "title": "Name one action",
-            "says": "Spec reads where the run stands and answers with one action, never two.",
+            "says": "Spec reads where the run stands and answers with a single action.",
             "exchange": [{ "from": "Spec", "carries": "one action" }],
             "actions": [
               ["ask_user", "ask you a question"],
@@ -88,7 +153,7 @@
           },
           {
             "by": "Host", "title": "Do it, then report",
-            "says": "The host returns the result. Steps 2 and 3 repeat until Spec answers done or failed.",
+            "says": "The host returns the result. This step and the one before it repeat until Spec answers done or failed.",
             "exchange": [{ "from": "Host", "carries": "submit_action_result" }],
             "example": {
               "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
@@ -105,31 +170,74 @@
         "title": "What the loop carries, in order",
         "steps": [
           {
+            "by": "Spec", "title": "Look at what exists",
+            "runs": ["banner", "preflight", "context_detection", "input_analysis"],
+            "says": "Spec makes sure the host can start a model session, and settles the kind of document. In an ordinary run it also asks Cortex what it remembers of the subject and, when you name a folder of code, has Codebase read it. A planning run asks neither: it works from what the host sent.",
+            "stop": "one of these does not answer, unless you asked to skip this check",
+            "code": [
+              { "path": "packages/orchestration/src/handlers/input-analysis.ts", "symbol": "if (!state.global_recall_done && !state.planning_request) {" },
+              { "path": "packages/orchestration/src/handlers/input-analysis.ts", "symbol": "tool_name: \"analyze_codebase\"," },
+              { "path": "packages/orchestration/src/handlers/context-detection.ts", "symbol": "current_step: \"input_analysis\"" },
+              { "path": "packages/orchestration/src/handlers/preflight.ts", "symbol": "tool_name: \"memory_stats\"," },
+              { "path": "packages/orchestration/src/handlers/preflight.ts", "symbol": "return concludeSubagentProbe(state, result);" },
+              { "path": "packages/orchestration/src/handlers/preflight.ts", "symbol": "if (state.preflight_status === \"skipped\") {" },
+              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "if (planningRun && codebase_path !== undefined) return planRefusal(\"plan_external_codebase_unsupported\");" }
+            ]
+          },
+          {
+            "by": "You", "title": "Answer what is open",
+            "runs": ["feasibility_gate", "clarification"],
+            "says": "If the request names several features, you say which one to write. Then a model words one question at a time. After a minimum of answers you may say to go on, and a maximum ends the questions. A hosted run, a job on GitHub with nobody to ask, skips this.",
+            "exchange": [{ "from": "Spec", "carries": "ask_user" }, { "from": "Host", "carries": "your answer" }],
+            "code": [
+              { "path": "packages/orchestration/src/handlers/feasibility-gate.ts", "symbol": "if (looksEpic(state.feature_description)) {" },
+              { "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "if (completed < bounds.min) {" },
+              { "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "if (completed >= bounds.max) {" },
+              { "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "if (state.planning_request?.planning_stage) {" }
+            ]
+          },
+          {
             "by": "Spec", "title": "Check each draft",
+            "runs": ["budget", "section_generation"],
             "says": "Fixed rules read every section, with no model. A section that still breaks one after its last attempt is marked failed.",
             "chain": ["A model drafts", "Spec checks the rules", "Section kept"],
-            "back": "A broken rule sends it back: 3 attempts per version.",
+            "back": "A broken rule sends it back: {attempts} attempts for each version of the document.",
             "code": [
-              { "path": "packages/orchestration/src/handlers/section-generation/validate-and-advance.ts", "symbol": "validateSection(" },
-              { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS = 3" }
+              { "path": "packages/orchestration/src/handlers/section-generation/validate-and-advance.ts", "symbol": "const report = validateSection(draft, active.section_type);" },
+              { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS" }
             ]
           },
           {
             "by": "Host", "title": "Write the files",
-            "says": "Spec moves on only when the receipt names the file and the content it gave.",
+            "runs": ["jira_generation", "file_export"],
+            "says": "A model first turns the finished sections into tickets for Jira; when that fails, the run goes on without them. Then the host writes each file. Spec moves on only when the receipt names the file and the content it gave.",
             "exchange": [{ "from": "Spec", "carries": "write_file" }, { "from": "Host", "carries": "file_written + SHA-256" }],
-            "code": [{ "path": "packages/orchestration/src/write-integrity.ts", "symbol": "file_written" }]
+            "code": [
+              { "path": "packages/orchestration/src/handlers/jira-generation.ts", "symbol": "JIRA generation failed; proceeding to file export anyway.\");" },
+              { "path": "packages/orchestration/src/write-integrity.ts", "symbol": "const refusal = writeRefusal(result, pending);" }
+            ]
           },
           {
             "by": "Host", "title": "Judge the document",
-            "says": "Separate model sessions judge the claims and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
+            "runs": ["self_check"],
+            "says": "When Codebase read your code, the document is first compared with it, as advice. Separate model sessions then judge the claims, and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
             "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
-            "chain": ["Sections drafted", "Document judged", "Document passed"],
-            "back": "In a planning run, a document its review refuses is drafted again: from your answers or, hosted, from the review alone, twice at most.",
+            "stop": "in a planning run, a judge's reply still cannot be read when it is asked for {reply_retries:more}",
             "code": [
-              { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(" },
+              { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(state, reduced, config, false);" },
               { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" },
-              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS = 2" }
+              { "path": "packages/orchestration/src/handlers/self-check-replies.ts", "symbol": "if (count > REVIEW_REPLY_RETRIES) return stopUnread(" },
+              { "path": "packages/orchestration/src/handlers/self-check-prd-validation.ts", "symbol": "tool_name: \"validate_prd_against_graph\"," }
+            ]
+          },
+          {
+            "by": "Host", "title": "Report, then end",
+            "runs": ["implementation_gate", "finalize"],
+            "says": "The host writes the report of these checks. An ordinary run then asks you to close it, has Cortex remember what was made, and ends. A planning run first takes the steps below, and leaves nothing in Cortex.",
+            "code": [
+              { "path": "packages/orchestration/src/handlers/implementation-gate.ts", "symbol": "const question = specVerificationQuestion(policyVerdict);" },
+              { "path": "packages/orchestration/src/handlers/implementation-gate.ts", "symbol": "return { kind: \"write_file\", path: reportFile.path, content: reportFile.content() };" },
+              { "path": "packages/orchestration/src/handlers/finalize.ts", "symbol": "if (state.planning_request) return completeRun(state, pending);" }
             ]
           }
         ]
@@ -138,10 +246,20 @@
         "title": "Only in a planning run",
         "steps": [
           {
+            "by": "Spec", "title": "Repair what the review refuses",
+            "says": "Spec asks you about each finding, then has the document drafted again from your answers. In a hosted run the drafter works from the review alone.",
+            "chain": ["Document drafted", "All of it judged", "Document passed"],
+            "back": "A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
+            "code": [
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" },
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;" }
+            ]
+          },
+          {
             "by": "You", "title": "Accept the Define",
-            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. Hosted, nobody is asked: a Define that passes its review ends the job, served with that review.",
+            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. A hosted run asks nobody: it ends here and hands over the Define with its review.",
             "example": {
-              "title": "Your two answers",
+              "title": "Your answers",
               "path": "packages/orchestration/src/define-acceptance.ts",
               "says": [
                 ["accept", "Draft the Plan from this specification"],
@@ -149,25 +267,26 @@
               ]
             },
             "code": [
-              { "path": "packages/orchestration/src/define-acceptance.ts", "symbol": "DEFINE_ACCEPTANCE_QUESTION" },
-              { "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "define_review_v1" }
+              { "path": "packages/orchestration/src/define-acceptance.ts", "symbol": "return { state, action: DEFINE_ACCEPTANCE_QUESTION };" },
+              { "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "? readHostedDefineReview(state, plan_step) : define;" }
             ]
           },
           {
             "by": "Spec", "title": "Have the Plan reviewed",
-            "says": "The Plan comes from the Define you accepted. Its reviewer is another model, in a session of its own.",
+            "says": "The Plan comes from the Define you accepted or, hosted, from the reviewed Define a second run is started with. Its reviewer is another model, in a session of its own.",
             "chain": ["Model A drafts", "Model B reviews", "Reviewed Plan"],
-            "back": "B's findings go back: 2 revisions at most.",
+            "back": "B's findings go back to A, {plan_revisions:times} at most.",
             "code": [
-              { "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "revision < MAX_PLAN_REVISIONS" },
-              { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS = 2" }
+              { "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "parsed.data.status === \"needs_attention\" && revision < MAX_PLAN_REVISIONS" },
+              { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "drafter.model !== reviewer.model &&" },
+              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "...(reviewed_define_v1 && { reviewed_define_v1 })" }
             ]
           },
           {
             "by": "Host", "title": "Read the results",
-            "says": "The Define, its review and the reviewed Plan, each bound by SHA-256.",
+            "says": "The Define, its review and the reviewed Plan, each tied to its content by a fingerprint, its SHA-256.",
             "exchange": [{ "from": "Host", "carries": "get_pipeline_state" }, { "from": "Spec", "carries": "Define, review, Plan" }],
-            "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "define_handoff_v1" }]
+            "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "const define = readDefineHandoff(state, found.run.action);" }]
           }
         ]
       }

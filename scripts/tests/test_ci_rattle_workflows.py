@@ -43,12 +43,20 @@ STEPS = {
         "run": 'bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"',
     },
 }
-# The one that a run after a merge has beside them. It is told a commit, and knows those of main alone.
+# The one that a run after a merge has beside them. It is told a commit, and knows those of main alone. git has the token,
+# when the server asks for one.
 TAKES = {
     "name": "Take the merge to prove from the history of main",
     "if": "inputs.merge != ''",
-    "env": {"MERGE": "${{ inputs.merge }}"},
-    "run": 'git fetch --quiet --no-tags --unshallow origin refs/heads/main\ngit checkout --quiet --detach "$MERGE"\n',
+    "env": {"MERGE": "${{ inputs.merge }}", "GH_TOKEN": TOKEN},
+    "run": """\
+# As scripts/ci_merged_commit.sh does, which says why: the limits, and the token that gh gives git when the
+# server asks for one. No script runs here, for the ones of this checkout are of the commit to prove.
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \\
+  -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 \\
+  fetch --quiet --no-tags --unshallow origin refs/heads/main
+git checkout --quiet --detach "$MERGE"
+""",
 }
 # What the job gives. Each is said by GitHub, or by the first step.
 GIVES = {
@@ -80,7 +88,7 @@ def faults(it):
     """What would let a program of the judged commit have the token of the job, or a say in what it gives."""
     job = it["jobs"]["proof"]
     steps = {step["id"]: {key: step[key] for key in step if key != "name"} for step in job["steps"] if "id" in step}
-    beside = json.dumps({**job, "steps": [step for step in job["steps"] if step.get("id") != "name"]})
+    beside = json.dumps({**job, "steps": [step for step in job["steps"] if step.get("id") != "name" and step != TAKES]})
     checkouts = [step for step in job["steps"] if re.match(CHECKOUT, step.get("uses", ""))]
     held = {
         "the steps are not those two": steps == STEPS,
@@ -139,7 +147,7 @@ class TokenTests(unittest.TestCase):
             ),
             "the merge is asked of the server by its name": (
                 job(lambda it: it["steps"][1].update(run='git fetch origin "$MERGE"\ngit checkout "$MERGE"\n')),
-                [runs],
+                [token, runs],
             ),
             "a failed proof passes": (lambda it: step(it, "proof").update({"continue-on-error": True}), [steps]),
             "the proof is left out for another reason": (
@@ -168,7 +176,7 @@ class TokenTests(unittest.TestCase):
                 else:
                     self.assertEqual(faults(broken), found)
 
-    def test_nothing_else_runs_the_script_but_the_receipt_which_has_no_token(self):
+    def test_nothing_else_runs_the_script_but_the_receipt_whose_proof_has_no_token(self):
         text = {path.name: path.read_text() for path in WORKFLOWS.glob("*.yml")}
         runs = {name: len(re.findall(r"run: .*ci-rattle\.sh", body)) for name, body in text.items()}
         self.assertEqual(
@@ -177,11 +185,9 @@ class TokenTests(unittest.TestCase):
         self.assertNotIn("ci-rattle.sh", (ROOT / "ci.json").read_text())
         job = workflow("tested-receipt")["jobs"]["proofs"]
         self.assertEqual(job["permissions"], {"contents": "read"})
-        self.assertNotRegex(json.dumps(job), r"github\.token|secrets|GH_TOKEN")
-        checkout, prove = job["steps"]
-        self.assertEqual(
-            checkout["with"], {"ref": "${{ needs.recipes.outputs.tested_sha }}", "persist-credentials": False}
-        )
+        self.assertNotIn("env", job)
+        # Which commit it takes, and that no step but that one has the token: test_ci_merged_commit.py.
+        _, _, prove = job["steps"]
         # Without an argument it asks nobody: this run proves for itself.
         self.assertEqual(prove, {"name": "Prove the decisions", "run": "bash scripts/ci-rattle.sh"})
 
@@ -315,7 +321,7 @@ class PlaceTests(unittest.TestCase):
             with self.subTest(name):
                 jobs = workflow(name)["jobs"]
                 stands = jobs["proof-stands"]
-                checkout, refuse = stands.pop("steps")
+                require, checkout, refuse = stands.pop("steps")
                 self.assertEqual(
                     stands,
                     {
@@ -327,6 +333,17 @@ class PlaceTests(unittest.TestCase):
                         "permissions": {"contents": "read"},
                     },
                 )
+                # It asks for the two by a step of its own, which scripts/ci_job_retry.py knows by its name.
+                needed = {"CONTRACT_RESULT": "contract", "PROOFS_RESULT": "proofs"}
+                self.assertEqual(require["env"], {it: f"${{{{ needs.{job}.result }}}}" for it, job in needed.items()})
+                for contract, proofs, status in (
+                    ("success", "success", 0),
+                    ("success", "cancelled", 1),
+                    ("failure", "success", 1),
+                    ("skipped", "skipped", 1),
+                ):
+                    env = {"CONTRACT_RESULT": contract, "PROOFS_RESULT": proofs}
+                    self.assertEqual(self.ends(ROOT, require, **env), status, env)
                 # The script is that of the run's own commit, one of main, whichever commit was tested.
                 self.assertRegex(checkout["uses"], CHECKOUT)
                 self.assertEqual(checkout["with"], {"persist-credentials": False, "sparse-checkout": "scripts"})
@@ -471,7 +488,11 @@ def merge_faults(job):
 class MergeTests(unittest.TestCase):
     """Each run reads what main and its pull request are, then merges: the next one has to read what this one left."""
 
-    MERGES = re.compile(r"merge_method|gh pr merge|enablePullRequestAutoMerge")
+    MERGES = re.compile(
+        r"pulls/.*/merge\b|\bgh pr\b.*\bmerge\b|\bpulls\.merge\b|auto-?merge|(merge|enqueue)PullRequest|merge_method"
+        r"|/merges\b",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def setUpClass(cls):
@@ -483,7 +504,7 @@ class MergeTests(unittest.TestCase):
             if path.suffix in {".py", ".sh", ".mjs", ".yml"}
             and path.parent.name != "tests"
             and ".test." not in path.name
-            if cls.MERGES.search(path.read_text())
+            if any(cls.MERGES.search(line.split("#")[0]) for line in path.read_text().splitlines())
         ]
         cls.merging = {
             f"{path.name}: {name}": job
@@ -491,6 +512,23 @@ class MergeTests(unittest.TestCase):
             for name, job in yaml.safe_load(path.read_text())["jobs"].items()
             if any(re.search(rf"\b{re.escape(file.name)}\b", json.dumps(job)) for file in cls.files)
         }
+
+    def test_each_way_to_ask_for_a_merge_is_seen(self):
+        for asks in (
+            'gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/merge"',
+            "gh api -X PUT repos/a/b/pulls/7/merge",
+            'f"/repos/{repository}/pulls/{number}/merge"',
+            "gh pr merge 7 --squash",
+            "gh pr merge --auto",
+            "gh pr -R a/b merge 7",
+            "gh api -X POST repos/a/b/merges",
+            "github.rest.pulls.merge({",
+            "merge_method",
+            "mutation { mergePullRequest(",
+            "enablePullRequestAutoMerge",
+            "enqueuePullRequest",
+        ):
+            self.assertRegex(asks, self.MERGES)
 
     def test_two_merges_never_run_at_once(self):
         # One file asks GitHub for a merge, and one job runs it.

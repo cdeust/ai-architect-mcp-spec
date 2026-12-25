@@ -25,8 +25,8 @@ main-returns known _ ends =
     })
 
 -- What the text has after each addition to it.
-joined : {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11
-      t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 : List ℕ}
+joined : {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10
+      t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 : List ℕ}
     → s0 ≡ []
     → s1 ≡ s0 ++ t1
     → s2 ≡ s1 ++ t2
@@ -38,10 +38,9 @@ joined : {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11
     → s8 ≡ s7 ++ t8
     → s9 ≡ s8 ++ t9
     → s10 ≡ s9 ++ t10
-    → s11 ≡ s10 ++ t11
-    → s11
-      ≡ (t1 ++ (t2 ++ (t3 ++ (t4 ++ (t5 ++ (t6 ++ (t7 ++ (t8 ++ (t9 ++ (t10 ++ (t11 ++ [])))))))))))
-joined is0 is1 is2 is3 is4 is5 is6 is7 is8 is9 is10 is11 = grind default_tactic
+    → s10
+      ≡ (t1 ++ (t2 ++ (t3 ++ (t4 ++ (t5 ++ (t6 ++ (t7 ++ (t8 ++ (t9 ++ (t10 ++ []))))))))))
+joined is0 is1 is2 is3 is4 is5 is6 is7 is8 is9 is10 = grind default_tactic
 
 pub output-returns {𝓁} : output-returns-goal {𝓁}
 output-returns known =
@@ -57,4 +56,3 @@ output-returns known =
       known.push_table-8.ensures.value
       known.push_table-9.ensures.value
       known.push_table-10.ensures.value
-      known.push_table-11.ensures.value

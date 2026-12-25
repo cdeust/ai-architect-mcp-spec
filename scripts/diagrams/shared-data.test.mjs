@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { generate, main } from "./spec-diagrams.mjs";
 import { DIGEST_PATH, SHARED_VIEW_PATH, checkDigests, sha256 } from "./shared-data.mjs";
 import { LOOK } from "./svg-kit.mjs";
-import { REPO, SLICE, overlay } from "./test-support.mjs";
+import { REPO, overlay } from "./test-support.mjs";
 
 describe("the look and the picture are shared as data, byte for byte", () => {
   const DIGESTS = REPO.read(DIGEST_PATH);
@@ -21,7 +21,6 @@ describe("the look and the picture are shared as data, byte for byte", () => {
     expect(LOOK.source.repository).toBe("cdeust/architect-os");
     expect(LOOK.source.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(LOOK.source.paths).toEqual(["features/support/paper-kit.ts", "features/scripts/architecture-loop.py"]);
-    expect(SLICE.architect_os.commit).toBe(LOOK.source.commit);
     expect(LOOK.portrait.source.repository).toBe("cdeust/architect-os");
     expect(LOOK.portrait.source.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(LOOK.portrait.source.paths).toEqual(["features/support/paper-kit.ts", "features/support/card-kit.ts"]);

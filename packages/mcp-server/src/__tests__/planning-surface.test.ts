@@ -456,6 +456,7 @@ describe("a planning run driven over MCP", () => {
     };
   }
 
+  // spec-slice: hosted-plan
   it("starts a fresh Plan with only the exact hosted files and independently reviews that Plan", async () => {
     const start = await reviewedDefineFiles();
     const { define_handoff_v1, define_review_v1 } = start.reviewed_define_v1;

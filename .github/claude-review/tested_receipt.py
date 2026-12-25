@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from github_rest import GitHub, PostMergeError, full_sha, require
+from claude_verdict import reviewed
+from github_rest import GitHub, PostMergeError, full_sha, one_line, require
 
 
 # SEC-009, phase B: observation only. The receipt is verified and reported on
@@ -120,6 +121,7 @@ def observe_receipt(repository, sha, api, verify=None):
 
 
 def _report(line):
+    line = one_line(line)
     print(line)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -132,7 +134,10 @@ def observe_after_decision():
     raises, never changes the exit status, every network call bounded."""
     try:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-        sha = full_sha((event.get("workflow_run") or {}).get("head_sha"))
+        source = event.get("workflow_run") or {}
+        # A run of the review is filed under main and its commit. Its title says which head it read.
+        bound = reviewed(source)
+        sha = full_sha(bound[1] if bound else source.get("head_sha"))
         api = GitHub(os.environ.get("GH_TOKEN", ""), timeout=RECEIPT_TIMEOUT_S)
         _report(observe_receipt(os.environ["GITHUB_REPOSITORY"], sha, api))
     except Exception as exc:  # noqa: BLE001 - observation only

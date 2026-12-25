@@ -5,12 +5,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, RUN_PATH, generate } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, README_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
 import { ACTIONS_PATH, STRUCTURE_PATH, nextActionKinds, packageLayers, runSteps, validateStructure, workspacePackages } from "./structure-model.mjs";
 import { architectureDescription, renderArchitecture } from "./architecture-view.mjs";
 import { renderRun, runDescription } from "./run-view.mjs";
 import { figureDefects } from "./figure-check.mjs";
-import { REPO, STRUCTURE, groupOf, overlay, textsOf } from "./test-support.mjs";
+import { REPO, STRUCTURE, groupOf, overlay, source, textsOf } from "./test-support.mjs";
 
 const ACTIONS = `
 export const AskUserActionSchema = z.object({ kind: z.literal("ask_user") });
@@ -23,9 +23,14 @@ export const NextActionSchema = z.discriminatedUnion("kind", [
   DoneActionSchema,
 ]);`;
 
-/** A repository of its own: the named packages, each with its dependencies, the actions and one file a step names. */
+/** A repository of its own: the named packages, each with its dependencies, the actions, one proved program, a server that starts git, and one file a step names. */
 function fake(packages) {
-  const files = { "src/step.ts": "export function go() {}", [ACTIONS_PATH]: ACTIONS };
+  const files = {
+    "src/step.ts": "export function go() {}", [ACTIONS_PATH]: ACTIONS, [PROOFS_PATH]: "holds\ttable.tsv\n",
+    "src/profiles.ts": 'export const PROFILES = ["all", "few"] as const;\nexport const FEW = [\n  "look",\n] as const;\n',
+    "few.json": '{ "args": ["--profile", "few"] }', "all.json": "{}",
+    [SERVER]: 'import { execFile } from "node:child_process";\nexecFile("git");\n',
+  };
   for (const [folder, dependencies] of Object.entries(packages)) {
     files[`packages/${folder}/package.json`] = JSON.stringify({
       name: `@x/${folder}`,
@@ -37,9 +42,17 @@ function fake(packages) {
 
 const CODE = [{ path: "src/step.ts", symbol: "go()" }];
 const step = (more) => ({ by: "Host", title: "S", says: "does it.", code: CODE, ...more });
+const PROOFS_PATH = STRUCTURE.architecture.proofs.path;
+const PROOFS = { path: PROOFS_PATH, title: "Proved", says: "Tables.", groups: [{ title: "Read by a", programs: [["holds", "must it wait"]] }] };
+const SERVER = "packages/mcp-server/src/index.ts";
+const STARTS = {
+  path: "src/profiles.ts", title: "Starts", says: "One word.", code: [{ symbol: "export const FEW" }],
+  profiles: [{ profile: "all", says: "All of it.", hosts: [["H", "all.json"]] }, { profile: "few", says: "A few.", list: "FEW", tools: ["look"], hosts: [["K", "few.json"]] }],
+};
+const REACHES = [{ path: SERVER, symbol: 'execFile("git")' }];
 const structure = (layers, steps = []) => ({
-  architecture: { title: "Which?", lead: "L.", layers: layers.map((names) => ({ title: "R", packages: names.map((name) => ({ package: name, says: name })) })) },
-  run: { title: "Who?", lead: "Lead.", parts: [{ title: "P", steps }] },
+  architecture: { title: "Which?", lead: "L.", starts: STARTS, proofs: PROOFS, layers: layers.map((names) => ({ title: "R", packages: names.map((name) => ({ package: name, says: name })) })) },
+  run: { title: "Who?", lead: "Lead.", reaches: REACHES, parts: [{ title: "P", steps }] },
 });
 
 describe("the committed structure", () => {
@@ -66,7 +79,8 @@ describe("the committed structure", () => {
     ]);
     drawn.architecture.layers[0].draft = { says: "enters." };
     expect(architectureDescription(drawn, repo)).toBe(
-      "Which? L. Layer 1, R: a may use b (2), c (3). A draft: enters. Layer 2, R: b may use c (3). Layer 3, R: c may use no other package.",
+      "Which? L. Layer 1, R: a may use b (2), c (3). A draft: enters. Layer 2, R: b may use c (3). Layer 3, R: c may use no other package. " +
+      "Starts: One word. all: All of it. Started by: H. few: A few. Started by: K. Tools: look. Proved: Tables. Read by a: holds, must it wait.",
     );
     expect(runDescription(drawn)).toBe("Who? Lead. 1, the host, S: does it. Host sends go. Stops if it cannot. 2, you, S: does it. A, then B, then C. Again. ask_user, ask; done, end.");
   });
@@ -99,7 +113,7 @@ describe("the images of the structure", () => {
       const texts = textsOf(groupOf(svg, `step-${index + 1}`));
       expect(texts.slice(0, 2)).toEqual([String(index + 1), { Host: "THE HOST", Spec: "SPEC", You: "YOU" }[each.by]]);
       const said = texts.join(" ");
-      for (const words of [each.title, each.says, ...(each.exchange ?? []).map((one) => one.carries), ...(each.chain ? [each.back] : []), ...(each.actions ?? []).flat(), ...(each.example?.says ?? []).flat()]) expect(said, each.title).toContain(words);
+      for (const words of [each.title, each.says, ...(each.exchange ?? []).map((one) => one.carries), ...(each.chain ? [each.back] : []), ...(each.stop ? [each.stop] : []), ...(each.actions ?? []).flat(), ...(each.example?.says ?? []).flat()]) expect(said, each.title).toContain(words);
     });
   });
 
@@ -144,20 +158,49 @@ describe("a structure the code contradicts is refused, by name", () => {
     expect(codes(drafted)).toEqual(["STRUCTURE_SYMBOL_ABSENT src/step.ts:stop()"]);
   });
 
+  it("a way to start the server the code does not offer, that a host does not ask for, or whose tools are others", () => {
+    const started = (change) => {
+      const drawn = structuredClone(structure([["a"], ["b"]]));
+      change(drawn.architecture.starts);
+      return codes(drawn);
+    };
+    expect(started((starts) => starts.profiles.push({ profile: "none", says: "x" }))).toEqual(["STRUCTURE_STARTS_DIFFER src/profiles.ts: all, few, none is not all, few"]);
+    expect(started((starts) => { starts.profiles[1].tools = ["touch"]; })).toEqual(["STRUCTURE_TOOLS_DIFFER src/profiles.ts, FEW: touch is not look"]);
+    expect(started((starts) => { starts.profiles[0].hosts = [["K", "few.json"]]; })).toEqual(["STRUCTURE_START_DIFFERS few.json: all is not few"]);
+    expect(started((starts) => { starts.profiles[1].hosts = [["H", "all.json"], ["G", "gone.json"]]; })).toEqual([
+      "STRUCTURE_START_DIFFERS all.json: few is not all", "STRUCTURE_START_DIFFERS gone.json: few is not nothing",
+    ]);
+    expect(started((starts) => { starts.code = [{ symbol: "return all" }]; })).toEqual(["STRUCTURE_SYMBOL_ABSENT src/profiles.ts:return all"]);
+  });
+
   it("a list of actions that is not the one a host gets, and an example no file holds", () => {
     expect(stepCodes({ actions: [["done", "x"], ["ask_user", "y"]] })).toEqual([]);
-    expect(stepCodes({ actions: [["done", "x"]] })).toEqual(["STRUCTURE_ACTIONS_DIFFER done is not ask_user, done"]);
+    expect(stepCodes({ actions: [["done", "x"]] })).toEqual([`STRUCTURE_ACTIONS_DIFFER ${ACTIONS_PATH}: done is not ask_user, done`]);
     expect(stepCodes({ example: { path: "src/step.ts", says: [["You ask", "go away"]] } })).toEqual(["EXAMPLE_NOT_HELD S.example:go away"]);
   });
 
-  it("a limit the code no longer holds", () => {
+  it("a proved program the picture forgets, invents or draws twice", () => {
+    const drawn = (programs) => ({ ...structure([["a"], ["b"]]), architecture: { ...structure([["a"], ["b"]]).architecture, proofs: { ...PROOFS, groups: [{ title: "G", programs }] } } });
+    expect(codes(drawn([]))).toEqual([`STRUCTURE_PROOFS_DIFFER ${PROOFS_PATH}:  is not holds`]);
+    expect(codes(drawn([["holds", "x"], ["held", "y"]]))).toEqual([`STRUCTURE_PROOFS_DIFFER ${PROOFS_PATH}: held, holds is not holds`]);
+    expect(codes(drawn([["holds", "x"], ["holds", "y"]]))).toEqual([`STRUCTURE_PROOFS_DIFFER ${PROOFS_PATH}: holds, holds is not holds`]);
+    const added = overlay({ [PROOFS_PATH]: `${REPO.read(PROOFS_PATH)}tag_hold\tscripts/tag-hold.table.tsv\n` });
+    expect(generate(added).errors.map((error) => error.code)).toEqual(["STRUCTURE_PROOFS_DIFFER"]);
+  });
+
+  it("a limit that moved in the code: the committed pictures are stale, and one that is gone is refused", () => {
     const path = "packages/orchestration/src/handlers/section-generation-constants.ts";
-    const raised = REPO.read(path).replace("MAX_ATTEMPTS = 3", "MAX_ATTEMPTS = 4");
-    expect(validateStructure(STRUCTURE, overlay({ [path]: raised }))).toEqual([{ code: "STRUCTURE_SYMBOL_ABSENT", where: `${path}:MAX_ATTEMPTS = 3` }]);
+    const raised = overlay({ [path]: REPO.read(path).replace("MAX_ATTEMPTS = 3", "MAX_ATTEMPTS = 4") });
+    const { errors, views } = generate(raised);
+    expect(errors).toEqual([]);
+    expect(staleViews(raised, views)).toEqual([RUN_PATH, README_PATH]);
+    expect(textsOf(views.get(RUN_PATH)).join(" ")).toContain("A broken rule sends it back: 4 attempts for each");
+    const gone = overlay({ [path]: REPO.read(path).replace("MAX_ATTEMPTS = 3", "MAX_ATTEMPTS = LIMITS.draft") });
+    expect(generate(gone)).toEqual({ errors: [{ code: "FACT_NOT_READ", where: `attempts: ${path} gives MAX_ATTEMPTS no single number` }], views: new Map() });
   });
 
   it("gives no view at all", () => {
-    const broken = structuredClone(STRUCTURE);
+    const broken = source(STRUCTURE_PATH);
     broken.architecture.layers.pop();
     const { errors, views } = generate(overlay({ [STRUCTURE_PATH]: JSON.stringify(broken) }));
     expect(errors).toContainEqual({ code: "STRUCTURE_PACKAGE_MISSING", where: "core" });

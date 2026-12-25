@@ -1,25 +1,70 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+gate_run: meaning of turn: a merge that can be another run's is taken for this one's while one is open.
+job_retry: meaning of run: a run that a newer one stands for is started again, and cancels it.
 merge_hold: meaning of review: a pull request is merged that no review of its head approves.
 proof_record: meaning of receipt: what a run of a pull request signed is believed.
+pull_review: meaning of seen: a file is recorded as shown whatever was shown of it.
+review_hold: meaning of review: what a review of another head found is forgotten, though no later one was given it.
 
+Refused: gate_run/proofs/Runs.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -149,5 +149,5 @@
+             return Turn::LeftOut;
+         }
+-        return if it.one_is_open { Turn::Unsure } else { Turn::Alone };
++        return Turn::Alone;
+     }
+     if it.is_own {
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -66,5 +66,5 @@
+ turn it =
+     cond it.merged_here Alone
+-      (cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run) where
++      (cond it.merged_meanwhile (cond it.one_is_here LeftOut Alone) of_the_run) where
+   of_the_run : Turn
+   of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -107,5 +107,5 @@
+         return Answer::No;
+     }
+-    if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
++    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -46,6 +46,5 @@
+ abbrev pub run : Run → Answer
+ run it =
+-    cond (is_dealt_with it) No
+-      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
++    cond (is_dealt_with it) No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
+ 
+ -- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -204,5 +204,5 @@
+@@ -185,5 +185,5 @@
  {
-     if !it.low_risk && !(it.reviewed && it.approved) {
+     if !it.low_risk && !it.approved {
 -        return Some(Outcome::Unapproved);
 +        return None;
      }
      if it.open_thread { Some(Outcome::OpenThread) } else { None }
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -85,5 +85,5 @@
+@@ -79,5 +79,5 @@
  review it =
-     cond (or it.low_risk (and it.reviewed it.approved))
+     cond (or it.low_risk it.approved)
 -      (cond it.open_thread (some OpenThread) none) (some Unapproved)
 +      (cond it.open_thread (some OpenThread) none) none
  
@@ -43,4 +88,32 @@ Refused: proof_record/proofs/Properties.antt
 +      (and it.known_kind (and it.known_signer (and it.whole
 +        (and it.same_run it.same_manifest))))
        Kept PassedOver
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -180,3 +180,3 @@
+ {
+-    if it.lines_shown || !it.given_whole { Answer::Yes } else { Answer::No }
++    Answer::Yes
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -47,3 +47,3 @@
+ abbrev pub seen : Showing → Answer
+-seen it = cond it.lines_shown Yes (cond it.given_whole No Yes)
++seen _ = Yes
+ 
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -95,3 +95,3 @@
+     if !it.last_of_head && !it.of_head {
+-        return if it.approves && !it.blocks { Word::Approves } else { Word::OtherBlocks };
++        return Word::Silent;
+     }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -32,3 +32,3 @@
+ abbrev pub of_another : Review → Word
+-of_another it = cond it.approves (cond it.blocks OtherBlocks Approves) OtherBlocks
++of_another _ = Silent
  

@@ -1,18 +1,26 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs no reason.
+gate_run: meaning of judged: a merge rests on a gate that failed.
 job_retry: meaning of run: a run that the last sweep saw is read again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
 proof_record: meaning of receipt: a record of the proof of other files is believed.
+pull_review: meaning of standing: a result that nobody can read is forgotten.
+review_hold: meaning of still_runs: a review of the head that has not ended holds nothing.
+review_request: meaning of candidate: a pull request of anybody is a candidate.
 story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: meaning of heard: one model that says two things is a disagreement.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Judges.antt
 
@@ -34,24 +42,44 @@ Refused: verification_policy/proofs/Judges.antt
 +      (cond it.not_compiled true it.ignored))))
  
  abbrev pub mutant : Report → Verdict
---- a/job_retry/src/main.rt
-+++ b/job_retry/src/main.rt
-@@ -71,5 +71,5 @@
-     ensures { result ≡ specs.run it }
- {
--    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
-+    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -104,5 +104,5 @@
+         return Rests::OnRunning;
+     }
+-    if it.succeeded { Rests::OnThis } else { Rests::OnFailed }
++    Rests::OnThis
  }
  
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -30,5 +30,5 @@
+ judged it =
+     cond it.is_there
+-      (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
++      (cond it.completed OnThis OnRunning)
+       (cond it.one_is_unnamed OnUnnamed OnNone)
+ 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -104,7 +104,4 @@
+     ensures { result ≡ specs.run it }
+ {
+-    if it.swept_before && !it.woke_this {
+-        return Answer::No;
+-    }
+     if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
+ }
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -32,5 +32,5 @@
- 
+@@ -46,6 +46,5 @@
  abbrev pub run : Run → Answer
--run it = cond it.swept_before No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
-+run it = cond it.of_pull_request (cond it.on_open_pull Yes No) Yes
+ run it =
+-    cond (is_dealt_with it) No
+-      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
++    cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
  
- abbrev pub again : Evidence → Request
+ -- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -63,5 +63,5 @@
@@ -72,7 +100,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -65,5 +65,5 @@
+@@ -66,5 +66,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -106,6 +134,52 @@ Refused: verification_policy/proofs/Judges.antt
 +        it.same_run))))
        Kept PassedOver
  
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -88,3 +88,3 @@
+     }
+-    if it.loss_told { Standing::Taken } else { Standing::Lost }
++    Standing::Taken
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -26,3 +26,3 @@
+ abbrev pub standing : Earlier → Standing
+-standing it = cond it.taken_up Taken (cond it.readable Open (cond it.loss_told Taken Lost))
++standing it = cond it.taken_up Taken (cond it.readable Open Taken)
+ 
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -53,3 +53,3 @@
+ {
+-    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
++    Answer::No
+ }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -22,3 +22,3 @@
+ abbrev pub still_runs : Run → Answer
+-still_runs it = cond it.of_head (cond it.ended No Yes) No
++still_runs _ = No
+ 
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -55,5 +55,5 @@
+     ensures { result ≡ specs.candidate it }
+ {
+-    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here && it.admitted {
++    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here {
+         Answer::Yes
+     } else {
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -22,5 +22,5 @@
+       (cond it.this_head
+         (cond it.from_here
+-          (cond it.into_default (cond it.into_here (cond it.admitted Yes No) No) No)
++          (cond it.into_default (cond it.into_here Yes No) No)
+           No)
+         No)
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

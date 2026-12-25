@@ -1,0 +1,270 @@
+-- Which pull request is looked at, when the next one is, which run of the gate it is merged on, and what is written on
+-- the issues that it closes.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.gate_run.types use
+    Alone, Another, Candidate, Closes, Closing, Comes, First, GoesOn, Issue, Last, Later, LeavesIt, LeftOut, OnFailed,
+    OnNone, OnRunning, OnThis, OnUnnamed, Rests, Run, SaysThenCloses, Stops, Takes, This, Tried, Turn, Unnamed, Unsure,
+    Whose
+from Rattle.row_search.specs use finds
+from native.List use get_or, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- One run
+
+-- A gate of this branch at this commit.
+abbrev pub fits : Run → Bool
+fits it =
+    cond it.is_gate (cond it.from_here (cond it.same_branch it.same_head false) false) false
+
+abbrev pub whose : Run → Whose
+whose it =
+    cond (fits it) (cond it.names_one (cond it.same_number This Another) Unnamed) Another
+
+-- ---- All of them
+
+abbrev pub judged : Last → Rests
+judged it =
+    cond it.is_there
+      (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
+      (cond it.one_is_unnamed OnUnnamed OnNone)
+
+-- A run that GitHub lists for the commit, and what became of it.
+pub record Found : Type 0 where
+  pub ran : Run
+  pub completed : Bool
+  pub succeeded : Bool
+
+abbrev pub is_this : Found → Bool
+is_this it = elim (whose it.ran) [ | Another ↦ false | Unnamed ↦ false | This ↦ true ]
+
+abbrev pub is_unnamed : Found → Bool
+is_unnamed it = elim (whose it.ran) [ | Another ↦ false | Unnamed ↦ true | This ↦ false ]
+
+abbrev pub said_by : Bool → Found → Last
+said_by unnamed it = record {
+  is_there = true;
+  completed = it.completed;
+  succeeded = it.succeeded;
+  one_is_unnamed = unnamed;
+}
+
+-- Of runs that are given with the newest first, the first that is this one's. What is older says nothing.
+abbrev pub newest : Bool → List Found → Last
+newest unnamed [] = record { is_there = false; completed = false; succeeded = false; one_is_unnamed = unnamed; }
+newest unnamed (one ∷ older) = cond (is_this one) (said_by unnamed one) (newest unnamed older)
+
+abbrev pub last_of : List Found → Last
+last_of runs = newest (finds is_unnamed runs) runs
+
+-- ---- Which pull request
+
+abbrev pub turn : Candidate → Turn
+turn it =
+    cond it.merged_here Alone
+      (cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run) where
+  of_the_run : Turn
+  of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
+
+abbrev pub tried : Tried → Comes
+tried it =
+    cond it.was_merged (cond it.let_in Takes Stops)
+      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) Stops) GoesOn)
+
+-- What a run comes to, given what becomes of each pull request in its turn: the first that ends it.
+abbrev pub or_later : Comes → Comes → Comes
+or_later GoesOn later = later
+or_later Takes _ = Takes
+or_later Stops _ = Stops
+
+abbrev pub comes_to : List Tried → Comes
+comes_to [] = GoesOn
+comes_to (one ∷ later) = or_later (tried one) (comes_to later)
+
+-- ---- The issues that the merged pull request closes
+
+abbrev pub closing : Issue → Closing
+closing it =
+    cond it.is_open (cond it.changed_since LeavesIt (cond it.said Closes SaysThenCloses)) LeavesIt
+
+pub data Write : Type 0 where
+  says : Write
+  closes : Write
+
+abbrev pub writes : Closing → List Write
+writes SaysThenCloses = [ says, closes ]
+writes Closes = [ closes ]
+writes LeavesIt = []
+
+-- What the next attempt finds then. The end of the issue is a change since the merge, as that of anyone is.
+abbrev pub written : Write → Issue → Issue
+written says it = record { is_open = it.is_open; changed_since = it.changed_since; said = true; }
+written closes it = record { is_open = false; changed_since = true; said = it.said; }
+
+abbrev pub all_written : List Write → Issue → Issue
+all_written [] it = it
+all_written (one ∷ later) it = all_written later (written one it)
+
+-- What an attempt wrote before it was cut, after so many of its writes.
+abbrev pub cut_after : ℕ → Issue → List Write
+cut_after count it = take count (writes (closing it))
+
+-- What all the attempts wrote: some that were cut, and one that was not.
+abbrev pub attempts : (cuts : List ℕ) → Issue → List Write
+attempts [] it = writes (closing it)
+attempts (count ∷ later) it = cut_after count it ++ attempts later (all_written (cut_after count it) it)
+
+-- ---- The table
+
+abbrev pub whose_name : Whose → List ℕ
+whose_name Another = ascii "another"
+whose_name Unnamed = ascii "unnamed"
+whose_name This = ascii "this"
+
+abbrev pub rests_name : Rests → List ℕ
+rests_name OnNone = ascii "none"
+rests_name OnUnnamed = ascii "unnamed"
+rests_name OnRunning = ascii "running"
+rests_name OnFailed = ascii "failed"
+rests_name OnThis = ascii "this"
+
+abbrev pub turn_name : Turn → List ℕ
+turn_name Alone = ascii "alone"
+turn_name First = ascii "first"
+turn_name Later = ascii "later"
+turn_name LeftOut = ascii "left_out"
+turn_name Unsure = ascii "unsure"
+
+abbrev pub comes_name : Comes → List ℕ
+comes_name GoesOn = ascii "go_on"
+comes_name Takes = ascii "take"
+comes_name Stops = ascii "stop"
+
+abbrev pub closing_name : Closing → List ℕ
+closing_name SaysThenCloses = ascii "say_then_close"
+closing_name Closes = ascii "close"
+closing_name LeavesIt = ascii "leave"
+
+abbrev pub whose_cells : Run → List Bool
+whose_cells it = [ it.is_gate, it.from_here, it.same_branch, it.same_head, it.names_one, it.same_number ]
+
+abbrev pub whose_of : (cells : List Bool) → Run
+whose_of cells = record {
+  is_gate = get_or cells 0 false;
+  from_here = get_or cells 1 false;
+  same_branch = get_or cells 2 false;
+  same_head = get_or cells 3 false;
+  names_one = get_or cells 4 false;
+  same_number = get_or cells 5 false;
+}
+
+abbrev pub whose_answer : (cells : List Bool) → List ℕ
+whose_answer cells = whose_name (whose (whose_of cells))
+
+abbrev pub whose_section : Section
+whose_section = record {
+  name = ascii "whose\t";
+  title = ascii "is_gate\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
+  columns = 6;
+  answer = whose_answer;
+}
+
+abbrev pub judged_cells : Last → List Bool
+judged_cells it = [ it.is_there, it.completed, it.succeeded, it.one_is_unnamed ]
+
+abbrev pub judged_of : (cells : List Bool) → Last
+judged_of cells = record {
+  is_there = get_or cells 0 false;
+  completed = get_or cells 1 false;
+  succeeded = get_or cells 2 false;
+  one_is_unnamed = get_or cells 3 false;
+}
+
+abbrev pub judged_answer : (cells : List Bool) → List ℕ
+judged_answer cells = rests_name (judged (judged_of cells))
+
+abbrev pub judged_section : Section
+judged_section = record {
+  name = ascii "judged\t";
+  title = ascii "is_there\tcompleted\tsucceeded\tone_is_unnamed\tjudged";
+  columns = 4;
+  answer = judged_answer;
+}
+
+abbrev pub turn_cells : Candidate → List Bool
+turn_cells it =
+    [ it.merged_here, it.merged_meanwhile, it.one_is_here, it.one_is_open, it.is_own, it.is_open ]
+
+abbrev pub turn_of : (cells : List Bool) → Candidate
+turn_of cells = record {
+  merged_here = get_or cells 0 false;
+  merged_meanwhile = get_or cells 1 false;
+  one_is_here = get_or cells 2 false;
+  one_is_open = get_or cells 3 false;
+  is_own = get_or cells 4 false;
+  is_open = get_or cells 5 false;
+}
+
+abbrev pub turn_answer : (cells : List Bool) → List ℕ
+turn_answer cells = turn_name (turn (turn_of cells))
+
+abbrev pub turn_section : Section
+turn_section = record {
+  name = ascii "turn\t";
+  title = ascii "merged_here\tmerged_meanwhile\tone_is_here\tone_is_open\tis_own\tis_open\tturn";
+  columns = 6;
+  answer = turn_answer;
+}
+
+abbrev pub tried_cells : Tried → List Bool
+tried_cells it = [ it.was_merged, it.let_in, it.answered, it.merged ]
+
+abbrev pub tried_of : (cells : List Bool) → Tried
+tried_of cells = record {
+  was_merged = get_or cells 0 false;
+  let_in = get_or cells 1 false;
+  answered = get_or cells 2 false;
+  merged = get_or cells 3 false;
+}
+
+abbrev pub tried_answer : (cells : List Bool) → List ℕ
+tried_answer cells = comes_name (tried (tried_of cells))
+
+abbrev pub tried_section : Section
+tried_section = record {
+  name = ascii "tried\t";
+  title = ascii "was_merged\tlet_in\tanswered\tmerged\ttried";
+  columns = 4;
+  answer = tried_answer;
+}
+
+abbrev pub closing_cells : Issue → List Bool
+closing_cells it = [ it.is_open, it.changed_since, it.said ]
+
+abbrev pub closing_of : (cells : List Bool) → Issue
+closing_of cells = record {
+  is_open = get_or cells 0 false;
+  changed_since = get_or cells 1 false;
+  said = get_or cells 2 false;
+}
+
+abbrev pub closing_answer : (cells : List Bool) → List ℕ
+closing_answer cells = closing_name (closing (closing_of cells))
+
+abbrev pub closing_section : Section
+closing_section = record {
+  name = ascii "closing\t";
+  title = ascii "is_open\tchanged_since\tsaid\tclosing";
+  columns = 3;
+  answer = closing_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ whose_section, judged_section, turn_section, tried_section, closing_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

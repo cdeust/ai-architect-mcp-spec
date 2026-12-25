@@ -5,8 +5,8 @@
  * and why. This module refuses a file that says more than the repository shows:
  * a `ready` capability names code and a test that exist, the test sits in a
  * project of the root vitest config, uniquely declares the named test, and its body mentions
- * a name the code also holds; a `next` names its entry in docs/ROADMAP.md; a
- * `gap` says what is missing. A test that proves a capability carries the
+ * a name the code also holds; a `next` names its entry in docs/ROADMAP.md and
+ * says in one sentence what is missing (`missing`), as a `gap` does (`gap`). A test that proves a capability carries the
  * marker `spec-slice: <id>`: a ready row requires it in its test, and a gap or
  * next row is refused while any test the suite runs still carries it, so a
  * capability cannot be turned into a gap by editing this file alone. Nothing
@@ -16,6 +16,8 @@
  */
 
 import { parseSync } from "vite";
+import { codeOf } from "./code-line.mjs";
+import { checkOrder, stageOfFile } from "./run-order.mjs";
 
 export const STATUSES = ["ready", "gap", "next"];
 export const COLUMNS = ["Plan", "Design", "Build", "Test", "Deploy", "Maintain"];
@@ -36,10 +38,10 @@ const KEYS = {
   playbook: ["title", "pdf", "sha256", "figure", "outside_figure"],
   practice: ["id", "title", "column", "pages", "outside"],
   edge: ["from", "to", "kind"],
-  stage: ["id", "number", "title", "owner", "text", "example"],
+  stage: ["id", "number", "title", "owner", "runs", "text", "example"],
   example: ["path", "title", "says"],
   architect_os: ["repository", "commit", "note"],
-  capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap"],
+  capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap", "missing"],
   absent: ["path", "symbol"],
   code: ["path", "symbol"],
   test: ["path", "title", "mentions"],
@@ -143,6 +145,18 @@ function checkStages(slice, repo, errors) {
   }
 }
 
+/** The stages go through a run in the order of the code, and a capability stands in the one whose part of the run its code is the handler of. */
+function checkRuns(slice, repo, errors) {
+  checkOrder(slice.stages.flatMap((stage) => stage.runs ?? []), repo, { code: "SLICE_RUN_ORDER_DIFFERS", where: "stages" }, errors);
+  const stageOf = new Map(slice.stages.flatMap(({ id, runs = [] }) => runs.map((each) => [each, id])));
+  slice.capabilities.forEach((cap, index) => {
+    for (const { path } of isList(cap.code) ? cap.code.filter((entry) => isText(entry?.path)) : []) {
+      const stage = stageOf.get(stageOfFile(repo, path));
+      if (stage !== undefined && stage !== cap.stage) errors.push({ code: "CAPABILITY_OUTSIDE_ITS_STAGE", where: `capabilities[${index}]: ${path} runs in ${stage}` });
+    }
+  });
+}
+
 /** The directories of the vitest projects the root config lists: a test elsewhere is never run. */
 export function vitestProjects(repo) {
   const text = repo.read(VITEST_ROOT);
@@ -162,7 +176,7 @@ function checkCode(entry, where, repo, errors) {
   if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
   if (text === undefined) errors.push({ code: "EVIDENCE_MISSING_FILE", where: `${where}:${entry.path}` });
-  else if (!isText(entry.symbol) || !text.includes(entry.symbol)) errors.push({ code: "EVIDENCE_SYMBOL_ABSENT", where: `${where}:${entry.symbol}` });
+  else if (!isText(entry.symbol) || !codeOf(entry.path, text).includes(entry.symbol)) errors.push({ code: "EVIDENCE_SYMBOL_ABSENT", where: `${where}:${entry.symbol}` });
   return text;
 }
 
@@ -271,8 +285,8 @@ export function markedCapabilities(repo, projects) {
   return marked;
 }
 
-function checkTest(entry, where, cap, context, codeTexts, errors) {
-  const { repo, projects } = context;
+/** A test of the capability `id`: it runs, it is marked with it, and it names what one of its code files holds. */
+function checkTest(entry, where, { id, codeTexts, repo, projects }, errors) {
   if (!keysOf("test", entry, where, errors)) return;
   if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
@@ -281,7 +295,7 @@ function checkTest(entry, where, cap, context, codeTexts, errors) {
   const hits = declarations(entry.path, text).filter(test => test.title === entry.title);
   if (!isText(entry.title) || hits.length !== 1) return errors.push({ code: "EVIDENCE_TEST_TITLE_ABSENT", where: `${where}:${entry.title}` });
   const [test] = hits;
-  if (!test.markers.includes(cap.id)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${cap.id}` });
+  if (!test.markers.includes(id)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${id}` });
   if (!isText(entry.mentions) || !mentions(test.body, entry.mentions) || !codeTexts.some(code => code?.includes(entry.mentions))) {
     errors.push({ code: "EVIDENCE_TEST_UNLINKED", where: `${where}:${entry.mentions}` });
   }
@@ -289,13 +303,14 @@ function checkTest(entry, where, cap, context, codeTexts, errors) {
 
 function checkReady(cap, where, context, errors) {
   const { repo } = context;
-  const open = cap.gap !== undefined || cap.roadmap !== undefined || cap.absent !== undefined;
+  const open = ["gap", "roadmap", "absent", "missing"].some((key) => cap[key] !== undefined);
   if (open) errors.push({ code: "READY_WITH_OPEN_ITEM", where });
   if (!isList(cap.code) || cap.code.length === 0 || !isList(cap.tests) || cap.tests.length === 0) {
     return errors.push({ code: "READY_WITHOUT_EVIDENCE", where });
   }
   const codeTexts = cap.code.map((entry, i) => checkCode(entry, `${where}.code[${i}]`, repo, errors));
-  cap.tests.forEach((entry, i) => checkTest(entry, `${where}.tests[${i}]`, cap, context, codeTexts, errors));
+  const proven = { ...context, id: cap.id, codeTexts };
+  cap.tests.forEach((entry, i) => checkTest(entry, `${where}.tests[${i}]`, proven, errors));
 }
 
 /**
@@ -319,10 +334,11 @@ function checkOpen(cap, where, context, errors) {
   if (cap.code !== undefined || cap.tests !== undefined) errors.push({ code: "OPEN_WITH_EVIDENCE", where });
   if (cap.status === "gap") {
     if (!isText(cap.gap)) errors.push({ code: "GAP_WITHOUT_REASON", where });
-    if (cap.roadmap !== undefined) errors.push({ code: "GAP_WITH_ROADMAP", where });
+    if (cap.roadmap !== undefined || cap.missing !== undefined) errors.push({ code: "GAP_WITH_ROADMAP", where });
     return checkAbsent(cap, where, repo, errors);
   }
   if (cap.gap !== undefined || cap.absent !== undefined) errors.push({ code: "NEXT_WITH_GAP", where });
+  if (!isText(cap.missing)) errors.push({ code: "NEXT_WITHOUT_REASON", where });
   const listed = roadmap !== undefined && roadmap.includes(`**${cap.roadmap}**`);
   if (!ROADMAP_ID.test(cap.roadmap) || !listed) errors.push({ code: "NEXT_WITHOUT_ROADMAP", where });
 }
@@ -391,6 +407,7 @@ export function validateSlice(slice, repo) {
   const practiceIds = unique(slice.practices, "practices", errors);
   checkEdges(slice, practiceIds, errors);
   checkStages(slice, repo, errors);
+  checkRuns(slice, repo, errors);
   unique(slice.stages, "stages", errors);
   unique(slice.capabilities, "capabilities", errors);
   const specStages = new Set([...slice.stages.filter((s) => s.owner === "spec").map((s) => s.id), PAIRED_STAGE]);
@@ -421,6 +438,9 @@ export function practiceCoverage(slice) {
   }
   return coverage;
 }
+
+/** What an open capability still misses, in one sentence; undefined for one that is built. */
+export const whatIsMissing = (cap) => (cap.status === "gap" ? cap.gap : cap.missing);
 
 /** Entry points of the figure: practices that no `requires` edge points into. */
 export function entryPractices(slice) {

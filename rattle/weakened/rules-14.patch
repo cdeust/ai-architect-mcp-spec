@@ -1,0 +1,15 @@
+The code of each rule is no longer what its `specs` say.
+
+pull_review: rule of attempt: what one part found is passed over when another has no answer.
+
+Refused: pull_review/src/main.rt
+
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -374,5 +374,5 @@
+         return Weight::Idle;
+     }
+-    if it.every_part { Weight::Entire } else { Weight::InPart }
++    if it.every_part { Weight::Entire } else { Weight::Idle }
+ }
+ 

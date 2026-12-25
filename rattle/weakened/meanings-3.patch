@@ -1,15 +1,23 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of mutant: a mutant may end after the text.
+gate_run: meaning of turn: what an attempt before this one merged is one among the others.
 job_retry: meaning of again: every failed job is started again beside one that failed by itself.
 merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
+pull_review: meaning of scope: a review starts from the last one when a result is lost.
+review_hold: meaning of review: a review of the change from another base counts.
+review_request: meaning of found: two candidates of one branch are one.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: verification_policy/proofs/Judges.antt
 
 --- a/gate_acceptance/src/main.rt
@@ -30,9 +38,29 @@ Refused: verification_policy/proofs/Judges.antt
 +      (cond (both it.start_in_text it.begins_by_end) (cond it.accounted_for IsPassed IsUndetected)
          HasNoPlace)
        IsElsewhere
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -142,7 +142,4 @@
+     ensures { result ≡ specs.turn it }
+ {
+-    if it.merged_here {
+-        return Turn::Alone;
+-    }
+     if it.merged_meanwhile {
+         if it.one_is_here {
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -65,6 +65,5 @@
+ abbrev pub turn : Candidate → Turn
+ turn it =
+-    cond it.merged_here Alone
+-      (cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run) where
++    cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run where
+   of_the_run : Turn
+   of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -109,5 +109,5 @@
+@@ -149,5 +149,5 @@
          return Request::Person;
      }
 -    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
@@ -41,8 +69,8 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -38,5 +38,5 @@
-     cond it.some_stopped
+@@ -57,5 +57,5 @@
+     cond (both it.some_stopped (cond (is_called_off it) false true))
        (cond (cond it.too_old true it.no_attempt_left) Person
 -        (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
 +        (cond it.several_stopped AllFailed OneJob))
@@ -50,7 +78,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -92,5 +92,5 @@
+@@ -95,5 +95,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
@@ -61,11 +89,11 @@ Refused: verification_policy/proofs/Judges.antt
 +++ b/merge_hold/specs/Lib.antt
 @@ -35,5 +35,5 @@
  file it =
-     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+     cond (or it.gate_workflow (or it.gate_script (or it.judges_later
 -      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
 +      (or it.workspace (or it.npmrc it.proof))))) Yes No
  
- -- A review says something of what would be merged if it read this head, against this base, to its end.
+ -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
 @@ -177,5 +177,5 @@
@@ -84,6 +112,57 @@ Refused: verification_policy/proofs/Judges.antt
 +proof it = cond it.kept Done Done
  
  -- ---- The proof of a run, and the commit that the same run tested
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -120,3 +120,3 @@
+ {
+-    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
++    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
+         Scope::Since
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -31,5 +31,3 @@
+     cond it.result_whole
+-      (cond it.results_known
+-        (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
+-        Again)
++      (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
+       Again
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -100,5 +100,2 @@
+     }
+-    if !it.same_base {
+-        return Word::OldBase;
+-    }
+     if it.approves { Word::Approves } else { Word::Blocks }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -27,4 +27,4 @@
+ of_the_change it =
+-    cond it.approves (cond it.blocks NoVerdict (cond it.same_base Approves OldBase))
+-      (cond it.blocks (cond it.same_base Blocks OldBase) NoVerdict)
++    cond it.approves (cond it.blocks NoVerdict Approves)
++      (cond it.blocks Blocks NoVerdict)
+ 
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.found it }
+ {
+-    if it.some && !it.several && it.ready { Answer::Yes } else { Answer::No }
++    if it.some && it.ready { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -28,5 +28,5 @@
+ 
+ abbrev pub found : Head → Answer
+-found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
++found it = cond it.some (cond it.ready Yes No) No
+ 
+ -- ---- All the pull requests that GitHub lists
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

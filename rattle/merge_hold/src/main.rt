@@ -2,14 +2,15 @@
 //! what it reads.
 //!
 //! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
-//! whether the owner merges a change of that file by hand, `review_run` whether a run of the review read what would be
-//! merged, and `result` whether somebody proved the decisions that the merge would give main. What becomes of the pull
-//! request is asked in three stages, `request`, `review` and `landing`: the first that holds it says why, and the last
-//! merges it. `after` says who tests the commit of the merge, and `push_run` whether a run of a push to main does.
-//! Each is proved to be its specification. `proofs/Holds.antt` says that the three together are the rule of the whole
-//! pull request, and what that comes to over any number of checks, of labels, of files, of reviews and of threads: it is
-//! merged exactly when every one of them allows it, and never when nobody proved what it gives main.
-//! `proofs/After.antt` says that a merge is tested.
+//! whether the owner merges a change of that file by hand, and `result` whether somebody proved the decisions that the
+//! merge would give main. What becomes of the pull request is asked in three stages, `request`, `review` and `landing`:
+//! the first that holds it says why, and the last merges it. `after` says who tests the commit of the merge, and
+//! `push_run` whether a run of a push to main does. Each is proved to be its specification. `proofs/Holds.antt` says
+//! that the three together are the rule of the whole pull request, and what that comes to over any number of checks, of
+//! labels, of files and of threads: it is merged exactly when every one of them allows it, and never when nobody proved
+//! what it gives main. What is not ready waits, and only rules that main has no more are a failure.
+//! `proofs/After.antt` says that a merge is tested. What the Claude reviews of a pull request say
+//! together is decided by `review_hold`.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
 //! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
@@ -21,7 +22,7 @@ mod tables;
 use decision_table::{print, push_table};
 use row_search::{Answer, TallyTable};
 use tables::{AfterTable, CheckTable, FileTable, LandingTable, PushRunTable, RequestTable};
-use tables::{ResultTable, ReviewRunTable, ReviewTable, ThreadTable};
+use tables::{ResultTable, ReviewTable, ThreadTable};
 
 /// What a required check is.
 #[derive(Clone, Copy)]
@@ -67,13 +68,15 @@ pub fn thread(it: Thread) -> Answer
     if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
 }
 
-/// Whether a change of this file is a change of what judges the pull request.
+/// Whether a change of this file is a change of what judges pull requests: the one that makes it, or those after it.
 #[derive(Clone, Copy)]
 pub struct File {
     /// A workflow of the gate, which a pull request runs as it writes it.
     gate_workflow: bool,
     gate_script: bool,
-    review_workflow: bool,
+    /// The reviews and the merge run from main. So a change of what they load, or of what Claude Code reads by itself,
+    /// judges every pull request after this one.
+    judges_later: bool,
     /// It says which dependencies build.
     workspace: bool,
     /// It says how the install lays them out.
@@ -88,30 +91,10 @@ pub struct File {
 pub fn file(it: File) -> Answer
     ensures { result ≡ specs.file it }
 {
-    if it.gate_workflow || it.gate_script || it.review_workflow {
+    if it.gate_workflow || it.gate_script || it.judges_later {
         return Answer::Yes;
     }
     if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
-}
-
-/// A run of the workflow that reviews a pull request.
-#[derive(Clone, Copy)]
-pub struct ReviewRun {
-    same_head: bool,
-    succeeded: bool,
-    /// It began after the pull request had the base that it has. What it read is the change from its base, and the base
-    /// of an open pull request can be changed with no new head.
-    same_base: bool,
-    /// Its step that reviews ran. Past its budget a run leaves it out, and succeeds.
-    reviewed: bool,
-}
-
-/// Whether a run of the review read what would be merged.
-#[total]
-pub fn review_run(it: ReviewRun) -> Answer
-    ensures { result ≡ specs.review_run it }
-{
-    if it.same_head && it.succeeded && it.same_base && it.reviewed { Answer::Yes } else { Answer::No }
 }
 
 /// The decision surface of what the merge would give main: the mode and the object of each path that turns a fact
@@ -189,9 +172,7 @@ pub fn request(it: Said) -> Option<Outcome>
 pub struct Judged {
     /// It is a small update of the dependencies by their bot, which merges without a review.
     low_risk: bool,
-    /// Some run of the review read what would be merged.
-    reviewed: bool,
-    /// The last verdict of those runs is to merge it.
+    /// Its Claude reviews leave it free: `review_hold` says when.
     approved: bool,
     /// Some thread holds it.
     open_thread: bool,
@@ -202,7 +183,7 @@ pub struct Judged {
 pub fn review(it: Judged) -> Option<Outcome>
     ensures { result ≡ specs.review it }
 {
-    if !it.low_risk && !(it.reviewed && it.approved) {
+    if !it.low_risk && !it.approved {
         return Some(Outcome::Unapproved);
     }
     if it.open_thread { Some(Outcome::OpenThread) } else { None }
@@ -274,12 +255,14 @@ pub fn push_run(it: PushRun) -> Answer
 /// What the run that asks finds, once the pull request is merged.
 #[derive(Clone, Copy)]
 pub struct Landed {
-    /// Another run merged it, or a person, or this run before it was started again.
+    /// Another run merged it, or a person, even while this run judged it, or this run before it was started again.
     merged_before: bool,
     /// Some run of a push to main tests the commit.
     push_covers: bool,
-    /// The end of a review or of a Pipeline of the pull request started this run, and not the end of its gate.
+    /// The end of a review or of a Pipeline of it started this run, not that of its gate.
     woken_by_review: bool,
+    /// A job had merged it when this run listed it: another run of this one, since no other job merges.
+    by_a_job: bool,
     started_again: bool,
 }
 
@@ -304,7 +287,11 @@ pub fn after(it: Landed) -> Tester
     if it.push_covers {
         return Tester::ThePush;
     }
-    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
+    if it.woken_by_review && it.by_a_job && !it.started_again {
+        Tester::TheMerge
+    } else {
+        Tester::ThisRun
+    }
 }
 
 #[total]
@@ -316,7 +303,6 @@ fn output() -> Vec<u8>
     push_table::<CheckTable>(&mut text);
     push_table::<ThreadTable>(&mut text);
     push_table::<FileTable>(&mut text);
-    push_table::<ReviewRunTable>(&mut text);
     push_table::<ResultTable>(&mut text);
     push_table::<RequestTable>(&mut text);
     push_table::<ReviewTable>(&mut text);

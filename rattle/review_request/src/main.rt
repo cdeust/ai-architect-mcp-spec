@@ -1,0 +1,202 @@
+//! Which pull request a request for a Claude review is of, decided for every combination of what GitHub says of the pull
+//! requests of a branch.
+//!
+//! `admitted` says whether a pull request of this author can start a model, `candidate` whether a review can be asked
+//! for a pull request, and `found` whether the branch has one to review. Each is proved to be its specification.
+//! `proofs/Pulls.antt` says what they come to over any number of pull requests: what is reviewed is the one candidate
+//! of the branch, and the pull request of anybody else changes nothing for it.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `scripts/ci_review_request.table.tsv` is that output, and
+//! `scripts/ci_review_budget.py` reads each decision from there, through `scripts/ci_review_decisions.py`.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::{Answer, TallyTable, answer_name};
+
+/// What GitHub says of the author of a pull request. No text of the pull request says it.
+#[derive(Clone, Copy)]
+pub struct Opener {
+    /// The owner, a member or a collaborator.
+    trusted: bool,
+    /// The app that opens what is asked for with `@claude`.
+    its_app: bool,
+    /// Dependabot, whose updates another workflow judges.
+    dependabot: bool,
+}
+
+/// Whether a pull request of this author can start a model.
+#[total]
+pub fn admitted(it: Opener) -> Answer
+    ensures { result ≡ specs.admitted it }
+{
+    if !it.dependabot && (it.trusted || it.its_app) { Answer::Yes } else { Answer::No }
+}
+
+/// A pull request of the branch.
+#[derive(Clone, Copy)]
+pub struct Pull {
+    is_open: bool,
+    /// Its head is the commit that the review was asked for.
+    this_head: bool,
+    /// Its branch is in this repository, and in no fork.
+    from_here: bool,
+    /// It goes to a branch of the name of the default one.
+    into_default: bool,
+    /// That branch is in this repository.
+    into_here: bool,
+    /// Its author is `admitted`.
+    admitted: bool,
+}
+
+/// Whether a review can be asked for it. One that is no candidate is as if it were not there.
+#[total]
+pub fn candidate(it: Pull) -> Answer
+    ensures { result ≡ specs.candidate it }
+{
+    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here && it.admitted {
+        Answer::Yes
+    } else {
+        Answer::No
+    }
+}
+
+/// The candidates of the branch.
+#[derive(Clone, Copy)]
+pub struct Head {
+    some: bool,
+    /// There is more than one.
+    several: bool,
+    /// One of them is no draft.
+    ready: bool,
+}
+
+/// Whether the branch has one pull request to review. With two, the review would not know of which one it speaks.
+#[total]
+pub fn found(it: Head) -> Answer
+    ensures { result ≡ specs.found it }
+{
+    if it.some && !it.several && it.ready { Answer::Yes } else { Answer::No }
+}
+
+struct AdmittedTable;
+
+impl Decision for AdmittedTable {
+    ghost name = { specs.admitted_section.name };
+    ghost title = { specs.admitted_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.admitted_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "admitted\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "trusted\tits_app\tdependabot\tadmitted"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(admitted(Opener {
+            trusted: cells[0],
+            its_app: cells[1],
+            dependabot: cells[2],
+        }))
+    }
+}
+
+struct CandidateTable;
+
+impl Decision for CandidateTable {
+    ghost name = { specs.candidate_section.name };
+    ghost title = { specs.candidate_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.candidate_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "candidate\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_open\tthis_head\tfrom_here\tinto_default\tinto_here\tadmitted\tcandidate"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(candidate(Pull {
+            is_open: cells[0],
+            this_head: cells[1],
+            from_here: cells[2],
+            into_default: cells[3],
+            into_here: cells[4],
+            admitted: cells[5],
+        }))
+    }
+}
+
+struct FoundTable;
+
+impl Decision for FoundTable {
+    ghost name = { specs.found_section.name };
+    ghost title = { specs.found_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.found_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "found\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "some\tseveral\tready\tfound"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(found(Head {
+            some: cells[0],
+            several: cells[1],
+            ready: cells[2],
+        }))
+    }
+}
+
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_table::<TallyTable>(&mut text);
+    push_table::<AdmittedTable>(&mut text);
+    push_table::<CandidateTable>(&mut text);
+    push_table::<FoundTable>(&mut text);
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

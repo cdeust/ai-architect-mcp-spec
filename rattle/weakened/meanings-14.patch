@@ -1,0 +1,24 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+pull_review: meaning of attempt: what one part found is passed over when another has no answer.
+
+Refused: pull_review/proofs/Reviews.antt
+
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -374,5 +374,5 @@
+         return Weight::Idle;
+     }
+-    if it.every_part { Weight::Entire } else { Weight::InPart }
++    if it.every_part { Weight::Entire } else { Weight::Idle }
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -79,5 +79,5 @@
+ -- An attempt is a review when every part has its answer, and what one part found is read without it.
+ abbrev pub attempt : Attempt → Weight
+-attempt it = cond it.answered_now (cond it.every_part Entire InPart) Idle
++attempt it = cond it.answered_now (cond it.every_part Entire Idle) Idle
+ 
+ -- ---- The table

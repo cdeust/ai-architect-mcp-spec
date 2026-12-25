@@ -14,7 +14,7 @@ import { FLUSH, capabilityRows, card, cardView, closing, listed, prose, space, t
 import { BADGE_STATUS, LOOK } from "./svg-kit.mjs";
 
 const TITLE = "Which practices does Spec cover?";
-const LEAD = "Anthropic's AI-native SDLC playbook names 12 practices and what each one needs first. These are the ones Spec serves, and through what.";
+const lead = (slice) => `Anthropic's AI-native SDLC playbook names ${slice.practices.length} practices and what each one needs first. These are the ones Spec serves, and through what.`;
 const NOTHING = "nothing: an entry point";
 const LINK_WORDS = { requires: "Needs", helps: "Helped by" };
 
@@ -76,7 +76,7 @@ export function renderPlaybook(slice) {
   const numbers = cardNumbers(slice);
   const touched = slice.practices.filter((practice) => coverage.has(practice.id));
   return cardView({
-    kicker: "AI-ARCHITECT-MCP-SPEC · THE PLAYBOOK, FIGURE 3", title: TITLE, lead: LEAD,
+    kicker: "AI-ARCHITECT-MCP-SPEC · THE PLAYBOOK, FIGURE 3", title: TITLE, lead: lead(slice),
     legend: [["covered", "every capability is built"], ["planned", "none is missing, one is on the roadmap"], ["partial", "a capability is missing"]],
     desc: playbookDescription(slice), from: "docs/diagrams/spec-slice.json",
     parts: [

@@ -1,15 +1,26 @@
 The code of each rule is no longer what its `specs` say.
 
-merge_hold: rule of push_run: a run of a push that was cancelled tests the commit.
+merge_hold: rule of merge_name: a pull request that its title holds is a failure.
+pull_review: rule of admission: a row has the answer of other cells.
 
-Refused: merge_hold/src/main.rt
+Refused: merge_hold/src/tables.rt
+Refused: pull_review/src/tables.rt
 
---- a/merge_hold/src/main.rt
-+++ b/merge_hold/src/main.rt
-@@ -265,5 +265,5 @@
-     ensures { result ≡ specs.push_run it }
- {
--    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
-+    if it.by_push && it.same_commit && it.of_pipeline && it.on_main {
-         Answer::Yes
-     } else {
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -25,5 +25,5 @@
+         Outcome::Closed => "hold_closed",
+         Outcome::Draft => "hold_draft",
+-        Outcome::Title => "hold_title",
++        Outcome::Title => "refuse_title",
+         Outcome::Label => "hold_label",
+         Outcome::ByHand => "hold_by_hand",
+--- a/pull_review/src/tables.rt
++++ b/pull_review/src/tables.rt
+@@ -102,4 +102,4 @@
+         admission_name(admission(Request {
+-            pull_found: cells[0],
+-            budget_left: cells[1],
++            pull_found: cells[1],
++            budget_left: cells[0],
+             asked_again: cells[2],

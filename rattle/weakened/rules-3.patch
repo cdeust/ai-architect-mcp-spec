@@ -1,15 +1,23 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of mutant: a mutant may end after the text.
+gate_run: rule of turn: what an attempt before this one merged is one among the others.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
 merge_hold: rule of file: a compiled file is a file like any other.
 proof_record: rule of proof: the proof is left out when no record is kept.
+pull_review: rule of scope: a review starts from the last one when a result is lost.
+review_hold: rule of review: a review of the change from another base counts.
+review_request: rule of found: two candidates of one branch are one.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/main.rt
+Refused: review_request/src/main.rt
 Refused: verification_policy/src/main.rt
 
 --- a/gate_acceptance/src/main.rt
@@ -21,9 +29,19 @@ Refused: verification_policy/src/main.rt
 +    if !it.start_in_text || !it.begins_by_end {
          return Verdict::HasNoPlace;
      }
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -142,7 +142,4 @@
+     ensures { result ≡ specs.turn it }
+ {
+-    if it.merged_here {
+-        return Turn::Alone;
+-    }
+     if it.merged_meanwhile {
+         if it.one_is_here {
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -109,5 +109,5 @@
+@@ -149,5 +149,5 @@
          return Request::Person;
      }
 -    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
@@ -32,7 +50,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -92,5 +92,5 @@
+@@ -95,5 +95,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
@@ -46,6 +64,30 @@ Refused: verification_policy/src/main.rt
  {
 -    if it.kept { Proof::Done } else { Proof::Needed }
 +    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -120,3 +120,3 @@
+ {
+-    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
++    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
+         Scope::Since
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -100,5 +100,2 @@
+     }
+-    if !it.same_base {
+-        return Word::OldBase;
+-    }
+     if it.approves { Word::Approves } else { Word::Blocks }
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.found it }
+ {
+-    if it.some && !it.several && it.ready { Answer::Yes } else { Answer::No }
++    if it.some && it.ready { Answer::Yes } else { Answer::No }
  }
  
 --- a/verification_policy/src/main.rt

@@ -1,12 +1,20 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
+gate_run: rule of whose: a row has the answer of other cells.
+job_retry: rule of newer: the run of another pull request of the branch stands for this one.
 merge_hold: rule of result: what nobody proved is what main has.
 proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
+pull_review: rule of reading: less than the whole is read of a file whose lines nobody was shown.
+review_hold: rule of hold: a request that no run has answered holds nothing.
 
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/tables.rt
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/main.rt
 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
@@ -17,9 +25,27 @@ Refused: proof_record/src/main.rt
 +        return Outcome::Accepted;
      }
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
+--- a/gate_run/src/tables.rt
++++ b/gate_run/src/tables.rt
+@@ -96,5 +96,5 @@
+             same_head: cells[3],
+             names_one: cells[4],
+-            same_number: cells[5],
++            same_number: cells[4],
+         }))
+     }
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -83,5 +83,5 @@
+     ensures { result ≡ specs.newer it }
+ {
+-    if it.began_later && it.of_pull_request && it.same_repository && !it.of_another { Answer::Yes } else { Answer::No }
++    if it.began_later && it.of_pull_request && it.same_repository { Answer::Yes } else { Answer::No }
+ }
+ 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -138,5 +138,5 @@
+@@ -121,5 +121,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
@@ -35,3 +61,19 @@ Refused: proof_record/src/main.rt
 +    if it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
  }
  
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -157,5 +157,2 @@
+ {
+-    if !it.before_shown {
+-        return Reading::Whole;
+-    }
+     if it.same_change {
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -143,5 +143,2 @@
+ {
+-    if it.asked && !it.taken_up {
+-        return Hold::Awaited;
+-    }
+     if it.running {

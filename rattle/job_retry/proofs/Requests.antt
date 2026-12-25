@@ -2,12 +2,13 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.job_retry.specs use
-    Ended, Ends, again, evidence_of, is_broken, is_stopped, named, request, run
+    Ended, Ends, again, evidence_of, is_broken, is_called_off, is_dealt_with, is_halted, is_stopped, job, named,
+    request, run, stands_for_it
 from Rattle.job_retry.types use
-    AllFailed, Evidence, Job, Nothing, OneJob, Person, Request, Run
+    AllFailed, Evidence, Halted, Job, Newer, Nothing, OneJob, Person, Request, Run
 from Rattle.row_search.specs use Among, finds, is_yes
 from Rattle.row_search.specs.Lemmas.Search use
-    found_is_some_row, none_counts
+    found_is_some_row, none_counts, none_is_found, some_row_is_found
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
@@ -34,8 +35,17 @@ all_only_if : (waits : Bool) (it : Evidence)
     → it.some_broken ≡ false
 all_only_if waits it is = grind_qf
 
-nothing_only_if : (it : Evidence) → again it ≡ Nothing → it.some_stopped ≡ false
-nothing_only_if it is = grind_qf
+nothing_only_if : (it : Evidence)
+    → is_called_off it ≡ false
+    → again it ≡ Nothing
+    → it.some_stopped ≡ false
+nothing_only_if it stands is = grind_qf
+
+called_off_asks_nothing : (waits : Bool) (it : Evidence)
+    → it.ended_cancelled ≡ true
+    → it.some_halted ≡ true
+    → cond waits (again it) Nothing ≡ Nothing
+called_off_asks_nothing waits it cancelled halted = grind_qf
 
 person_only_if : (waits : Bool) (it : Evidence)
     → cond waits (again it) Nothing ≡ Person
@@ -55,6 +65,22 @@ pub a_stopped_job_ran_nowhere : (it : Job)
     → (it.cancelled ≡ true) × (it.has_no_runner ≡ true) × (it.has_no_step ≡ true)
       × (it.no_machine ≡ true) × (it.succeeded ≡ false) × (it.failed ≡ false)
 a_stopped_job_ran_nowhere it is = grind_qf
+
+-- One that somebody cancelled is none that GitHub had no machine for,
+pub a_halted_job_is_no_fault_of_github : (it : Job)
+    → job it ≡ Halted
+    → (it.cancelled ≡ true)
+      × (cond it.has_no_runner (cond it.has_no_step it.no_machine false) false ≡ false)
+a_halted_job_is_no_fault_of_github it is = grind_qf
+
+-- and one that was cancelled without that word of GitHub is always one of these.
+pub a_cancelled_job_without_a_word_is_halted : (it : Job)
+    → it.succeeded ≡ false
+    → it.failed ≡ false
+    → it.cancelled ≡ true
+    → it.no_machine ≡ false
+    → job it ≡ Halted
+a_cancelled_job_without_a_word_is_halted it unsuccessful unfailed cancelled served = grind_qf
 
 -- What is neither broken, stopped nor done failed for the jobs it waits for.
 pub any_other_job_waited : (it : Job)
@@ -113,15 +139,28 @@ one_job_had_no_machine ends it is =
     named_if_found it.jobs
       (starts_only_if (is_yes (run it.run)) (evidence_of ends it) (ap starts is)).1
 
--- No stopped job is forgotten: if nothing is asked for a run that somebody waits for, there is none.
+-- Nothing is asked for a run that ended cancelled with a job that somebody cancelled, whatever became of the others
+-- and whoever waits for it.
+pub what_is_called_off_starts_nothing : (ends : Ends) (it : Ended) (one : Job)
+    → it.cancelled ≡ true
+    → Among one it.jobs
+    → is_halted one ≡ true
+    → request ends it ≡ Nothing
+what_is_called_off_starts_nothing ends it one cancelled among halted =
+    called_off_asks_nothing (is_yes (run it.run)) (evidence_of ends it) cancelled
+      (some_row_is_found is_halted it.jobs one among halted)
+
+-- No stopped job is forgotten in any other run: if nothing is asked for one that somebody waits for, there is none.
+-- So of one that ended cancelled too: GitHub calls an attempt so that only copied a job without a machine.
 pub nothing_is_forgotten : (ends : Ends) (it : Ended) (one : Job)
+    → is_called_off (evidence_of ends it) ≡ false
     → is_yes (run it.run) ≡ true
     → request ends it ≡ Nothing
     → Among one it.jobs
     → is_stopped one ≡ false
-nothing_is_forgotten ends it one waits is among =
+nothing_is_forgotten ends it one stands waits is among =
     none_counts is_stopped it.jobs one
-      (nothing_only_if (evidence_of ends it)
+      (nothing_only_if (evidence_of ends it) stands
         (sym (ap (λ this. cond this (again (evidence_of ends it)) Nothing) waits) ∙ is)) among
 
 -- A person is asked only for a run that has a stopped job and that GitHub runs no more.
@@ -135,11 +174,59 @@ a_person_is_asked_at_the_end ends it is =
 
 -- ---- Whether somebody waits
 
-pub nobody_waits_twice : (it : Run) → it.swept_before ≡ true → is_yes (run it) ≡ false
-nobody_waits_twice it swept = grind_qf
+pub nobody_waits_twice : (it : Run) → is_dealt_with it ≡ true → is_yes (run it) ≡ false
+nobody_waits_twice it dealt_with = grind_qf
+
+-- A sweep before says nothing of the run whose end started this one: it is asked what any new one is.
+pub what_woke_it_is_looked_into : (it : Run)
+    → it.woke_this ≡ true
+    → it.replaced ≡ false
+    → cond it.of_pull_request it.on_open_pull true ≡ true
+    → is_yes (run it) ≡ true
+what_woke_it_is_looked_into it woke stands awaited = grind_qf
 
 pub nobody_waits_for_a_closed_pull : (it : Run)
     → it.of_pull_request ≡ true
     → it.on_open_pull ≡ false
     → is_yes (run it) ≡ false
 nobody_waits_for_a_closed_pull it is closed = grind_qf
+
+pub nobody_waits_for_a_replaced_run : (it : Run) → it.replaced ≡ true → is_yes (run it) ≡ false
+nobody_waits_for_a_replaced_run it is = grind_qf
+
+-- So nothing is started that would cancel a newer run, whatever became of its jobs.
+pub what_is_replaced_starts_nothing : (ends : Ends) (it : Ended)
+    → it.run.replaced ≡ true
+    → starts (request ends it) ≡ false
+what_is_replaced_starts_nothing ends it is =
+    ap (λ waits. starts (cond waits (again (evidence_of ends it)) Nothing))
+      (nobody_waits_for_a_replaced_run it.run is)
+
+-- ---- Whether another run stands for it
+
+-- Only a later run of the same pull request does, or one that GitHub does not say to be of another.
+pub what_stands_for_it_is_its_own : (it : Newer)
+    → stands_for_it it ≡ true
+    → (it.began_later ≡ true) × (it.of_pull_request ≡ true) × (it.same_repository ≡ true)
+      × (it.of_another ≡ false)
+what_stands_for_it_is_its_own it is = grind_qf
+
+another_stands_for_none : (it : Newer) → it.of_another ≡ true → stands_for_it it ≡ false
+another_stands_for_none it is = grind_qf
+
+an_older_one_stands_for_none : (it : Newer) → it.began_later ≡ false → stands_for_it it ≡ false
+an_older_one_stands_for_none it is = grind_qf
+
+-- However many runs the other pull requests of the branch have, none of them stands for it,
+pub the_runs_of_others_replace_none : (rows : List Newer)
+    → ((one : Newer) → Among one rows → one.of_another ≡ true)
+    → finds stands_for_it rows ≡ false
+the_runs_of_others_replace_none rows others =
+    none_is_found stands_for_it rows (λ one among. another_stands_for_none one (others one among))
+
+-- and none stands for the last one, so of any number of runs one is left to be started.
+pub the_last_run_is_not_replaced : (rows : List Newer)
+    → ((one : Newer) → Among one rows → one.began_later ≡ false)
+    → finds stands_for_it rows ≡ false
+the_last_run_is_not_replaced rows older =
+    none_is_found stands_for_it rows (λ one among. an_older_one_stands_for_none one (older one among))

@@ -1,18 +1,26 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no reason.
+gate_run: rule of judged: a merge rests on a gate that failed.
 job_retry: rule of run: a run that the last sweep saw is read again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
 proof_record: rule of receipt: a record of the proof of other files is believed.
+pull_review: rule of standing: a result that nobody can read is forgotten.
+review_hold: rule of still_runs: a review of the head that has not ended holds nothing.
+review_request: rule of candidate: a pull request of anybody is a candidate.
 story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: rule of heard: one model that says two things is a disagreement.
 
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/main.rt
+Refused: review_request/src/main.rt
 Refused: story_points/src/main.rt
 Refused: verification_policy/src/main.rt
 
@@ -25,15 +33,25 @@ Refused: verification_policy/src/main.rt
 +    if it.ignored { Answer::Yes } else { Answer::No }
  }
  
---- a/job_retry/src/main.rt
-+++ b/job_retry/src/main.rt
-@@ -71,5 +71,5 @@
-     ensures { result ≡ specs.run it }
- {
--    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
-+    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -104,5 +104,5 @@
+         return Rests::OnRunning;
+     }
+-    if it.succeeded { Rests::OnThis } else { Rests::OnFailed }
++    Rests::OnThis
  }
  
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -104,7 +104,4 @@
+     ensures { result ≡ specs.run it }
+ {
+-    if it.swept_before && !it.woke_this {
+-        return Answer::No;
+-    }
+     if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
+ }
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -63,5 +63,5 @@
@@ -45,7 +63,7 @@ Refused: verification_policy/src/main.rt
      if it.misplaced {
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -65,5 +65,5 @@
+@@ -66,5 +66,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -60,6 +78,29 @@ Refused: verification_policy/src/main.rt
 -    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
 +    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
          Receipt::Kept
+     } else {
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -88,3 +88,3 @@
+     }
+-    if it.loss_told { Standing::Taken } else { Standing::Lost }
++    Standing::Taken
+ }
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -53,3 +53,3 @@
+ {
+-    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
++    Answer::No
+ }
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -55,5 +55,5 @@
+     ensures { result ≡ specs.candidate it }
+ {
+-    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here && it.admitted {
++    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here {
+         Answer::Yes
      } else {
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt

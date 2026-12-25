@@ -87,11 +87,21 @@ class ProvedTableTests(unittest.TestCase):
                 # Nothing is asked of a row after the one that counts.
                 self.assertEqual("".join(asked), rows[: rows.index("x") + 1] if found else rows)
 
+    def test_more_than_one_row_counts_when_one_of_those_after_the_first_that_does_counts_too(self):
+        for rows, more in (("xx", True), ("x.x", True), (".x.x.", True), ("xxx", True), ("x..", False), ("..x", False),
+                           ("...", False), ("", False)):
+            with self.subTest(rows=rows):
+                asked = []
+                self.assertIs(table(HELD).several(rows, lambda row: asked.append(row) or row == "x"), more)
+                # Nothing is asked of a row after the second one that counts, and nothing is asked twice.
+                second = rows.find("x", rows.find("x") + 1)
+                self.assertEqual("".join(asked), rows[: second + 1] if more else rows)
+
     def test_the_committed_tables_answer_every_question_of_their_sections(self):
         self.assertIn("scripts/rattle-record.table.tsv", TABLES)
         for name in TABLES:
             read = ProvedTable(ROOT / name)
-            self.assertIn("held", read.sections)
+            self.assertGreater(len(read.sections), 1)
             for section, rows in read.sections.items():
                 columns = len(rows[0][0])
                 with self.subTest(name, section=section):

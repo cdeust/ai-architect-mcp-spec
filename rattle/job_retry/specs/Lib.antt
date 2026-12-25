@@ -11,8 +11,8 @@ from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from Rattle.job_retry.types use
-    AllFailed, Broken, Done, Evidence, Job, Kind, Nothing, OneJob, Person, Request, Run, Stopped,
-    Waited
+    AllFailed, Broken, Done, Evidence, Halted, Job, Kind, Newer, Nothing, OneJob, Person, Request, Run,
+    Stopped, Waited
 -- MEANING
 -- ---- One row
 
@@ -28,30 +28,65 @@ abbrev pub job : Job → Kind
 job it =
     cond it.succeeded Done
       (cond it.failed (cond it.only_waited Waited Broken)
-        (cond (is_without_machine it) Stopped Broken))
+        (cond it.cancelled (cond (is_without_machine it) Stopped Halted) Broken))
+
+-- A later run of a pull request on this branch, unless GitHub says that it is that of another one.
+abbrev pub is_later_of_it : Newer → Bool
+is_later_of_it it =
+    both it.began_later
+      (both it.of_pull_request (both it.same_repository (cond it.of_another false true)))
+
+abbrev pub newer : Newer → Answer
+newer it = cond (is_later_of_it it) Yes No
+
+-- A sweep that succeeded began after its end. That says nothing of the run whose end started this one.
+abbrev pub is_dealt_with : Run → Bool
+is_dealt_with it = both it.swept_before (cond it.woke_this false true)
 
 abbrev pub run : Run → Answer
-run it = cond it.swept_before No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
+run it =
+    cond (is_dealt_with it) No
+      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
+
+-- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
+abbrev pub is_called_off : Evidence → Bool
+is_called_off it = both it.ended_cancelled it.some_halted
 
 abbrev pub again : Evidence → Request
 again it =
-    cond it.some_stopped
+    cond (both it.some_stopped (cond (is_called_off it) false true))
       (cond (cond it.too_old true it.no_attempt_left) Person
         (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
       Nothing
 
 -- ---- The whole run, of any number of jobs
 
-abbrev pub is_stopped : Job → Bool
-is_stopped it = elim (job it) [ Done ↦ false | Waited ↦ false | Stopped ↦ true | Broken ↦ false ]
+abbrev pub stands_for_it : Newer → Bool
+stands_for_it it = is_yes (newer it)
 
+abbrev pub is_stopped : Job → Bool
+is_stopped it =
+    elim (job it)
+      [ Done ↦ false | Waited ↦ false | Stopped ↦ true | Halted ↦ false | Broken ↦ false ]
+
+abbrev pub is_halted : Job → Bool
+is_halted it =
+    elim (job it)
+      [ Done ↦ false | Waited ↦ false | Stopped ↦ false | Halted ↦ true | Broken ↦ false ]
+
+-- What is not to be done again, and what GitHub would start with the others: every failed job is asked for in one
+-- request, and one that somebody cancelled is one of them.
 abbrev pub is_broken : Job → Bool
-is_broken it = elim (job it) [ Done ↦ false | Waited ↦ false | Stopped ↦ false | Broken ↦ true ]
+is_broken it =
+    elim (job it)
+      [ Done ↦ false | Waited ↦ false | Stopped ↦ false | Halted ↦ true | Broken ↦ true ]
 
 pub record Ended : Type 0 where
   pub run : Run
   -- The jobs of its last attempt, the one that ended first before the others.
   pub jobs : List Job
+  -- GitHub says that this attempt ended cancelled.
+  pub cancelled : Bool
   -- The seconds since it was created, and how many times it ran.
   pub age : ℕ
   pub attempts : ℕ
@@ -70,6 +105,8 @@ evidence_of ends it = record {
   some_stopped = finds is_stopped it.jobs;
   several_stopped = ltb 1 (stopped_count it.jobs);
   some_broken = finds is_broken it.jobs;
+  ended_cancelled = it.cancelled;
+  some_halted = finds is_halted it.jobs;
   too_old = leb ends.age it.age;
   no_attempt_left = ltb ends.reruns it.attempts;
 }
@@ -89,6 +126,7 @@ abbrev pub job_name : Kind → List ℕ
 job_name Done = ascii "done"
 job_name Waited = ascii "waited"
 job_name Stopped = ascii "stopped"
+job_name Halted = ascii "halted"
 job_name Broken = ascii "broken"
 
 abbrev pub job_cells : Job → List Bool
@@ -119,14 +157,39 @@ job_section = record {
   answer = job_answer;
 }
 
+abbrev pub newer_cells : Newer → List Bool
+newer_cells it = [ it.began_later, it.of_pull_request, it.same_repository, it.of_another ]
+
+abbrev pub newer_of : (cells : List Bool) → Newer
+newer_of cells = record {
+  began_later = get_or cells 0 false;
+  of_pull_request = get_or cells 1 false;
+  same_repository = get_or cells 2 false;
+  of_another = get_or cells 3 false;
+}
+
+abbrev pub newer_answer : (cells : List Bool) → List ℕ
+newer_answer cells = answer_name (newer (newer_of cells))
+
+abbrev pub newer_section : Section
+newer_section = record {
+  name = ascii "newer\t";
+  title = ascii "began_later\tof_pull_request\tsame_repository\tof_another\tnewer";
+  columns = 4;
+  answer = newer_answer;
+}
+
 abbrev pub run_cells : Run → List Bool
-run_cells it = [ it.swept_before, it.of_pull_request, it.on_open_pull ]
+run_cells it =
+    [ it.swept_before, it.woke_this, it.of_pull_request, it.on_open_pull, it.replaced ]
 
 abbrev pub run_of : (cells : List Bool) → Run
 run_of cells = record {
   swept_before = get_or cells 0 false;
-  of_pull_request = get_or cells 1 false;
-  on_open_pull = get_or cells 2 false;
+  woke_this = get_or cells 1 false;
+  of_pull_request = get_or cells 2 false;
+  on_open_pull = get_or cells 3 false;
+  replaced = get_or cells 4 false;
 }
 
 abbrev pub run_answer : (cells : List Bool) → List ℕ
@@ -135,8 +198,8 @@ run_answer cells = answer_name (run (run_of cells))
 abbrev pub run_section : Section
 run_section = record {
   name = ascii "run\t";
-  title = ascii "swept_before\tof_pull_request\ton_open_pull\trun";
-  columns = 3;
+  title = ascii "swept_before\twoke_this\tof_pull_request\ton_open_pull\treplaced\trun";
+  columns = 5;
   answer = run_answer;
 }
 
@@ -148,15 +211,18 @@ again_name OneJob = ascii "one_job"
 
 abbrev pub again_cells : Evidence → List Bool
 again_cells it =
-    [ it.some_stopped, it.several_stopped, it.some_broken, it.too_old, it.no_attempt_left ]
+    [ it.some_stopped, it.several_stopped, it.some_broken, it.ended_cancelled, it.some_halted,
+      it.too_old, it.no_attempt_left ]
 
 abbrev pub again_of : (cells : List Bool) → Evidence
 again_of cells = record {
   some_stopped = get_or cells 0 false;
   several_stopped = get_or cells 1 false;
   some_broken = get_or cells 2 false;
-  too_old = get_or cells 3 false;
-  no_attempt_left = get_or cells 4 false;
+  ended_cancelled = get_or cells 3 false;
+  some_halted = get_or cells 4 false;
+  too_old = get_or cells 5 false;
+  no_attempt_left = get_or cells 6 false;
 }
 
 abbrev pub again_answer : (cells : List Bool) → List ℕ
@@ -165,13 +231,14 @@ again_answer cells = again_name (again (again_of cells))
 abbrev pub again_section : Section
 again_section = record {
   name = ascii "again\t";
-  title = ascii "some_stopped\tseveral_stopped\tsome_broken\ttoo_old\tno_attempt_left\tagain";
-  columns = 5;
+  title =
+    ascii "some_stopped\tseveral_stopped\tsome_broken\tended_cancelled\tsome_halted\ttoo_old\tno_attempt_left\tagain";
+  columns = 7;
   answer = again_answer;
 }
 
 abbrev pub table : List ℕ
-table = tables [ held_section, job_section, run_section, again_section ]
+table = tables [ held_section, job_section, newer_section, run_section, again_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

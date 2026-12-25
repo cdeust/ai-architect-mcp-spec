@@ -6,9 +6,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import HEAD, PROVED, REPO, given, resolver
+from resolver_played import BRANCH, HEAD, REPO, PlayedGit, given, resolver
 
-RUN = {"head_sha": HEAD, "proved_commit": PROVED}
 MINOR = "version-update:semver-minor"
 PATCH = "version-update:semver-patch"
 MAJOR = "version-update:semver-major"
@@ -36,23 +35,30 @@ def pull(login="dependabot[bot]", kind="Bot"):
         "title": "deps: bump x",
         "labels": [],
         "user": {"login": login, "type": kind},
+        "head": {"ref": BRANCH, "sha": HEAD, "repo": {"full_name": REPO}},
+        "base": {"ref": "main", "repo": {"full_name": REPO}},
     }
 
 
 class FakeApi:
-    def __init__(self, commits):
-        self.commits, self.puts, self.asked = commits, [], []
+    """One pull request and no review of it: the path of a reviewed one holds."""
+
+    def __init__(self, commits, pr=None):
+        self.commits, self.pr, self.puts, self.asked = commits, pr or pull(), [], []
 
     def records(self, path, key=None):
         self.asked.append(path)
         if path.endswith("/commits"):
             return self.commits
-        return []  # no review run, no comment: the reviewed path holds
+        assert "/claude-review-request.yml/runs?" in path or path.endswith("/artifacts?name=claude-review-of-7"), path
+        return []
 
     def request(self, method, path, body=None):
         if (method, path) == ("POST", "/graphql"):
             threads = {"pageInfo": {"hasNextPage": False}, "nodes": []}
             return {"data": {"repository": {"pullRequest": {"reviewThreads": threads}}}}
+        if (method, path) == ("GET", f"/repos/{REPO}/pulls/7"):
+            return self.pr
         self.puts.append((method, path, body))
         return {"merged": True, "sha": "c" * 40}
 
@@ -62,8 +68,14 @@ class LowRiskTierTests(unittest.TestCase):
         api = FakeApi([commit()] if commits is None else commits)
         return resolver()["is_low_risk"](pr or pull(), lambda: files, REPO, api)
 
-    def merged(self, ns, pr, api):
-        return ns["merge_open_pr"](ns["Judged"](pr, RUN, api, REPO))
+    def merged(self, api, *files):
+        """The commit of the merge, for a head that changes these files, or the refusal."""
+        ns = resolver()
+        try:
+            return ns["merge"](ns["ready"](ns["Judged"](api.pr, api, PlayedGit(given(files=files)))), REPO, api)[1]
+        except ns["PostMergeError"] as refused:
+            self.assertEqual(api.puts, [])
+            return str(refused)
 
     def test_a_dependabot_patch_of_the_lock_is_low_risk(self):
         self.assertTrue(self.low())
@@ -125,28 +137,20 @@ class LowRiskTierTests(unittest.TestCase):
 
     def test_a_low_risk_pr_merges_without_a_review(self):
         api = FakeApi([commit()])
-        self.assertEqual(self.merged(resolver(given(files=["pnpm-lock.yaml"])), pull(), api), "c" * 40)
+        self.assertEqual(self.merged(api, "pnpm-lock.yaml"), "c" * 40)
         self.assertEqual(
             api.puts, [("PUT", f"/repos/{REPO}/pulls/7/merge", {"sha": HEAD, "merge_method": "squash"})]
         )
-        # Nor is it held by an error of what lists the runs of the review or the comments: neither is asked for.
-        self.assertEqual({path.rpartition("/")[2] for path in api.asked}, {"commits"})
+        # Nor is it held by an error of what lists the runs of the review: they are not asked for, and its commits once.
+        self.assertEqual(api.asked, [f"/repos/{REPO}/pulls/7/commits"])
 
     def test_any_other_pr_still_needs_the_review(self):
         for of, files in ((commit((MAJOR,)), "pnpm-lock.yaml"), (commit(), ".github/workflows/pipeline.yml")):
-            ns, api = resolver(given(files=[files])), FakeApi([of])
-            with self.assertRaises(ns["PostMergeError"]) as caught:
-                self.merged(ns, pull(), api)
-            self.assertIn("no Claude review ran on this head", str(caught.exception))
-            self.assertEqual(api.puts, [])
+            self.assertIn("no Claude review ran on this head", self.merged(FakeApi([of]), files))
 
     def test_a_hold_label_still_holds_a_low_risk_pr(self):
-        ns = resolver(given(files=["pnpm-lock.yaml"]))
-        pr = {**pull(), "labels": [{"name": "hold"}]}
-        api = FakeApi([commit()])
-        with self.assertRaises(ns["PostMergeError"]):
-            self.merged(ns, pr, api)
-        self.assertEqual(api.puts, [])
+        held = FakeApi([commit()], {**pull(), "labels": [{"name": "hold"}]})
+        self.assertIn("merge held: a label of this pull request says so", self.merged(held, "pnpm-lock.yaml"))
 
 
 if __name__ == "__main__":

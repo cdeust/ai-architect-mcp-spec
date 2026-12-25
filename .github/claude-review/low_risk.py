@@ -5,14 +5,13 @@ from pathlib import Path
 import re
 
 from github_rest import PostMergeError, require
+from merge_hold import LOW_RISK_KEY
 
 
-# The ci.json key that names the files a low-risk dependency update may touch
-# (ADR-1126): the manifests and locks of the ecosystems the repository
-# declares in .github/dependabot.yml. The names differ per repository, so
-# they live in ci.json and not in this file (ADR-1131).
-# source: the contract step's validator below, LOW_RISK_KEY.
-LOW_RISK_KEY = "low_risk_files"
+# The files a low-risk dependency update may touch (ADR-1126): the manifests
+# and locks of the ecosystems the repository declares in .github/dependabot.yml.
+# The names differ per repository, so they live in ci.json, under LOW_RISK_KEY,
+# and not in this file (ADR-1131).
 CI_JSON = Path(__file__).resolve().parents[2] / "ci.json"
 # source: the `update-type` values Dependabot writes in its commit message,
 # https://github.com/dependabot/fetch-metadata#outputs

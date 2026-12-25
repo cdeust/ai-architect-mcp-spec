@@ -78,6 +78,7 @@ describe("a hosted Define whose judge reply cannot be read", () => {
       CLAIMS.map((id) => id === "AC-002" ? [id, "SPEC-COMPLETE", "Read the second time."] : [id, "PASS", `Checked ${id}.`]));
   });
 
+  // spec-slice: judge-reply-retry
   it("stops by name when the reply still cannot be read: no finding, no question, no revision", () => {
     const { state, action, actions } = drive(hostedState(), { judge: criteria("Not a verdict.", "Still not one.") });
     const reason = "judge_reply_unreadable: genius:borges on claude-opus-5-5 (parse_error) gave no readable verdict on " +

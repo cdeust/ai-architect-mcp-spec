@@ -1,7 +1,7 @@
 //! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
 
-use crate::{Check, File, Given, Judged, Kind, Landed, Landing, Outcome, PushRun, ReviewRun, Said, Surface, Tester};
-use crate::{Thread, after, check, file, landing, push_run, request, result, review, review_run, thread};
+use crate::{Check, File, Given, Judged, Kind, Landed, Landing, Outcome, PushRun, Said, Surface, Tester, Thread};
+use crate::{after, check, file, landing, push_run, request, result, review, thread};
 use decision_table::Decision;
 use row_search::answer_name;
 
@@ -16,22 +16,23 @@ fn check_name(it: Kind) -> &'static str
     }
 }
 
+/// What holds a merge waits for somebody, and is no failure: `hold_`. Only `refuse_` ends the run in red.
 #[total]
 fn merge_name(it: Outcome) -> &'static str
     ensures { result.now ≡ specs.merge_name it }
 {
     match it {
-        Outcome::Closed => "closed",
-        Outcome::Draft => "draft",
-        Outcome::Title => "title",
-        Outcome::Label => "label",
-        Outcome::ByHand => "by_hand",
-        Outcome::Unapproved => "unapproved",
-        Outcome::OpenThread => "open_thread",
-        Outcome::OldRules => "old_rules",
-        Outcome::OtherBase => "other_base",
-        Outcome::OtherJudges => "other_judges",
-        Outcome::StaleResult => "stale",
+        Outcome::Closed => "hold_closed",
+        Outcome::Draft => "hold_draft",
+        Outcome::Title => "hold_title",
+        Outcome::Label => "hold_label",
+        Outcome::ByHand => "hold_by_hand",
+        Outcome::Unapproved => "hold_unapproved",
+        Outcome::OpenThread => "hold_open_thread",
+        Outcome::OldRules => "refuse_old_rules",
+        Outcome::OtherBase => "hold_other_base",
+        Outcome::OtherJudges => "hold_other_judges",
+        Outcome::StaleResult => "hold_stale",
         Outcome::Merged => "merged",
     }
 }
@@ -149,7 +150,7 @@ impl Decision for FileTable {
 
     #[total]
     fn title() -> &'static str {
-        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tcompiled\tfile"
+        "gate_workflow\tgate_script\tjudges_later\tworkspace\tnpmrc\tproof\tcompiled\tfile"
     }
 
     #[total]
@@ -162,45 +163,11 @@ impl Decision for FileTable {
         answer_name(file(File {
             gate_workflow: cells[0],
             gate_script: cells[1],
-            review_workflow: cells[2],
+            judges_later: cells[2],
             workspace: cells[3],
             npmrc: cells[4],
             proof: cells[5],
             compiled: cells[6],
-        }))
-    }
-}
-
-pub struct ReviewRunTable;
-
-impl Decision for ReviewRunTable {
-    ghost name = { specs.review_run_section.name };
-    ghost title = { specs.review_run_section.title };
-    ghost columns = { 4 };
-    ghost answer = { specs.review_run_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "review_run\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "same_head\tsucceeded\tsame_base\treviewed\treview_run"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        4
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        answer_name(review_run(ReviewRun {
-            same_head: cells[0],
-            succeeded: cells[1],
-            same_base: cells[2],
-            reviewed: cells[3],
         }))
     }
 }
@@ -276,7 +243,7 @@ pub struct ReviewTable;
 impl Decision for ReviewTable {
     ghost name = { specs.review_section.name };
     ghost title = { specs.review_section.title };
-    ghost columns = { 4 };
+    ghost columns = { 3 };
     ghost answer = { specs.review_answer };
 
     #[total]
@@ -286,21 +253,20 @@ impl Decision for ReviewTable {
 
     #[total]
     fn title() -> &'static str {
-        "low_risk\treviewed\tapproved\topen_thread\treview"
+        "low_risk\tapproved\topen_thread\treview"
     }
 
     #[total]
     fn columns() -> usize {
-        4
+        3
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
         stage_name(review(Judged {
             low_risk: cells[0],
-            reviewed: cells[1],
-            approved: cells[2],
-            open_thread: cells[3],
+            approved: cells[1],
+            open_thread: cells[2],
         }))
     }
 }
@@ -381,7 +347,7 @@ pub struct AfterTable;
 impl Decision for AfterTable {
     ghost name = { specs.after_section.name };
     ghost title = { specs.after_section.title };
-    ghost columns = { 4 };
+    ghost columns = { 5 };
     ghost answer = { specs.after_answer };
 
     #[total]
@@ -391,12 +357,12 @@ impl Decision for AfterTable {
 
     #[total]
     fn title() -> &'static str {
-        "merged_before\tpush_covers\twoken_by_review\tstarted_again\tafter"
+        "merged_before\tpush_covers\twoken_by_review\tby_a_job\tstarted_again\tafter"
     }
 
     #[total]
     fn columns() -> usize {
-        4
+        5
     }
 
     #[total]
@@ -405,7 +371,8 @@ impl Decision for AfterTable {
             merged_before: cells[0],
             push_covers: cells[1],
             woken_by_review: cells[2],
-            started_again: cells[3],
+            by_a_job: cells[3],
+            started_again: cells[4],
         }))
     }
 }

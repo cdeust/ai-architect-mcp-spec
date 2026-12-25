@@ -1,14 +1,56 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+gate_run: meaning of judged: a gate that does not say whose it is lets a merge be made.
+job_retry: meaning of again: a run that somebody cancelled is started again.
 merge_hold: meaning of landing: a run merges by rules that main has no more.
 proof_record: meaning of listed: a commit is proved with a file that differs from the one it has.
+pull_review: meaning of display: a file that nobody can read is named and blocks nothing.
 
+Refused: gate_run/proofs/Runs.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -99,5 +99,5 @@
+ {
+     if !it.is_there {
+-        return if it.one_is_unnamed { Rests::OnUnnamed } else { Rests::OnNone };
++        return if it.one_is_unnamed { Rests::OnThis } else { Rests::OnNone };
+     }
+     if !it.completed {
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -31,5 +31,5 @@
+     cond it.is_there
+       (cond it.completed (cond it.succeeded OnThis OnFailed) OnRunning)
+-      (cond it.one_is_unnamed OnUnnamed OnNone)
++      (cond it.one_is_unnamed OnThis OnNone)
+ 
+ -- A run that GitHub lists for the commit, and what became of it.
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -143,5 +143,5 @@
+     ensures { result ≡ specs.again it }
+ {
+-    if !it.some_stopped || (it.ended_cancelled && it.some_halted) {
++    if !it.some_stopped {
+         return Request::Nothing;
+     }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -55,5 +55,5 @@
+ abbrev pub again : Evidence → Request
+ again it =
+-    cond (both it.some_stopped (cond (is_called_off it) false true))
++    cond it.some_stopped
+       (cond (cond it.too_old true it.no_attempt_left) Person
+         (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -233,5 +233,5 @@
+@@ -214,5 +214,5 @@
  {
      if it.old_rules {
 -        return Outcome::OldRules;
@@ -17,14 +59,14 @@ Refused: proof_record/proofs/Properties.antt
      if it.other_base {
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -71,5 +71,5 @@
-       (cond (or it.low_risk (and it.reviewed it.approved))
+@@ -65,5 +65,5 @@
+       (cond (or it.low_risk it.approved)
          (cond it.open_thread OpenThread
 -          (cond it.old_rules OldRules (cond it.other_base OtherBase
 +          (cond it.old_rules Merged (cond it.other_base OtherBase
              (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
                (cond it.is_stale StaleResult Merged)))))) Unapproved))))
-@@ -89,5 +89,5 @@
+@@ -83,5 +83,5 @@
  abbrev pub landing : Landing → Outcome
  landing it =
 -    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
@@ -58,4 +100,18 @@ Refused: proof_record/proofs/Properties.antt
 -    cond (and it.only_files (and it.none_missing (and it.committed it.only_known))) none
 +    cond (and it.only_files (and it.none_missing it.only_known)) none
        (some NotExported)
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -215,3 +215,3 @@
+     }
+-    if it.removed { Display::Named } else { Display::Cut }
++    Display::Named
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -50,3 +50,3 @@
+ abbrev pub display : Bytes → Display
+-display it = cond it.known_type Named (cond it.readable Shown (cond it.removed Named Cut))
++display it = cond it.known_type Named (cond it.readable Shown Named)
  

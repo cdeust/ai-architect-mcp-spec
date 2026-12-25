@@ -10,10 +10,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
-  ARCHITECTURE_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
+  ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
 import { BEGIN, END, LOOP_END } from "./readme-block.mjs";
-import { REPO, ROOT, SLICE, SOURCES, copy, groupOf, overlay } from "./test-support.mjs";
+import { REPO, ROOT, SLICE, SOURCES, groupOf, overlay, source } from "./test-support.mjs";
 
 // Each process a case starts is bounded by this guard, which fails the case by name (ETIMEDOUT); a case has no clock of
 // its own: Vitest's default of 5 s, which no configuration declared, timed the host (5,121 ms on a loaded one).
@@ -25,7 +25,7 @@ describe("a view edited by hand is refused", () => {
   const edits = [
     ["a next item redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals-live"), groupOf(svg, "cap-model-evals-live").replace(/>next</, ">ready<"))],
     ["a planned practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-status="planned"', 'id="practice-evals" data-status="covered"')],
-    ["a README row turned ready", README_PATH, (md) => md.replace("| Live model eval run in CI with API key | Paired loop | `next`", "| Live model eval run in CI with API key | Paired loop | `ready`")],
+    ["a README row turned ready", README_PATH, (md) => md.replace("| Tests of the prompts with real models | Paired loop | `next`", "| Tests of the prompts with real models | Paired loop | `ready`")],
   ];
   it.each(edits)("%s", (_name, path, edit) => {
     const { views } = generate(REPO);
@@ -42,12 +42,12 @@ describe("the command", () => {
     expect(main([], REPO, () => written.push("x"), (l) => lines.push(l))).toBe(0);
     expect(written).toEqual([]);
     expect(main(["--write"], REPO, (p, c) => written.push([p, c === REPO.read(p)]), (l) => lines.push(l))).toBe(0);
-    expect(written).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH].map((path) => [path, true]));
+    expect(written).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, README_PATH].map((path) => [path, true]));
     expect(lines).toEqual([]);
     const stale = overlay({ [FLOW_PATH]: "<svg/>" });
     expect(main([], stale, () => {}, (l) => lines.push(l))).toBe(1);
     expect(lines).toEqual([`VIEW_STALE ${FLOW_PATH}: run \`pnpm diagrams\``]);
-    const broken = copy();
+    const broken = source(SLICE_PATH);
     broken.version = 2;
     const refused = [];
     const brokenRepo = overlay({ [SLICE_PATH]: JSON.stringify(broken) });
@@ -117,7 +117,7 @@ describe("the command", () => {
           return { status: error.status, stderr: String(error.stderr) };
         }
       };
-      const views = [FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH];
+      const views = [FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, README_PATH];
       expect(run([])).toEqual({ status: 1, stderr: views.map((view) => `VIEW_STALE ${view}: run \`pnpm diagrams\`\n`).join("") });
       expect(run(["--write"])).toEqual({ status: 0, stderr: "" });
       const copied = fileRepo(dir);
@@ -141,7 +141,7 @@ describe("the command", () => {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         copyFileSync(join(ROOT, path), join(dir, path));
       }
-      const broken = copy();
+      const broken = source(SLICE_PATH);
       broken.version = 2;
       writeFileSync(join(dir, SLICE_PATH), JSON.stringify(broken));
       let status = 0;
@@ -164,7 +164,7 @@ describe("the command", () => {
     const run = (files) => { const lines = []; return [main([], overlay(files), () => {}, (line) => lines.push(line)), lines]; };
     expect(run({ [SLICE_PATH]: "{" })).toEqual([2, [`SOURCE_NOT_JSON ${SLICE_PATH}`]]);
     expect(run({ [SLICE_PATH]: undefined })).toEqual([2, [`SOURCE_MISSING ${SLICE_PATH}`]]);
-    const wide = structuredClone(SLICE);
+    const wide = source(SLICE_PATH);
     wide.stages[0].title = "x".repeat(40);
     const [code, lines] = run({ [SLICE_PATH]: JSON.stringify(wide) });
     expect(code).toBe(2);

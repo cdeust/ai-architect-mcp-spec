@@ -1,24 +1,40 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
-merge_hold: meaning of review_run: a review of the change from another base counts.
+merge_hold: meaning of after: a run that merged, stopped and is started again tests nothing.
+pull_review: meaning of explained: a part that is not approved and names nothing has said all.
 
-Refused: merge_hold/proofs/Holds.antt
+Refused: merge_hold/proofs/After.antt
+Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -112,5 +112,5 @@
-     ensures { result ≡ specs.review_run it }
- {
--    if it.same_head && it.succeeded && it.same_base && it.reviewed { Answer::Yes } else { Answer::No }
-+    if it.same_head && it.succeeded && it.reviewed { Answer::Yes } else { Answer::No }
- }
- 
+@@ -288,5 +288,5 @@
+         return Tester::ThePush;
+     }
+-    if it.woken_by_review && it.by_a_job && !it.started_again {
++    if it.woken_by_review && it.by_a_job {
+         Tester::TheMerge
+     } else {
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -40,5 +40,5 @@
- abbrev pub review_run : ReviewRun → Answer
- review_run it =
--    cond (and it.same_head (and it.succeeded (and it.same_base it.reviewed))) Yes No
-+    cond (and it.same_head (and it.succeeded it.reviewed)) Yes No
+@@ -192,5 +192,5 @@
+     cond it.merged_before
+       (cond it.push_covers ThePush
+-        (cond it.woken_by_review (cond it.by_a_job (cond it.started_again ThisRun TheMerge) ThisRun) ThisRun))
++        (cond it.woken_by_review (cond it.by_a_job TheMerge ThisRun) ThisRun))
+       ThisRun
  
- -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -288,3 +288,3 @@
+ {
+-    if it.approves || it.names_blocker || it.earlier_open { Answer::Yes } else { Answer::No }
++    Answer::Yes
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -66,3 +66,3 @@
+ abbrev pub explained : Said → Answer
+-explained it = cond it.approves Yes (cond it.names_blocker Yes (cond it.earlier_open Yes No))
++explained _ = Yes
+ 

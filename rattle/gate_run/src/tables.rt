@@ -1,0 +1,238 @@
+//! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
+
+use crate::{
+    Candidate, Closing, Comes, Issue, Last, Rests, Run, Tried, Turn, Whose, closing, judged, tried, turn, whose,
+};
+use decision_table::Decision;
+
+#[total]
+fn whose_name(it: Whose) -> &'static str
+    ensures { result.now ≡ specs.whose_name it }
+{
+    match it {
+        Whose::Another => "another",
+        Whose::Unnamed => "unnamed",
+        Whose::This => "this",
+    }
+}
+
+#[total]
+fn rests_name(it: Rests) -> &'static str
+    ensures { result.now ≡ specs.rests_name it }
+{
+    match it {
+        Rests::OnNone => "none",
+        Rests::OnUnnamed => "unnamed",
+        Rests::OnRunning => "running",
+        Rests::OnFailed => "failed",
+        Rests::OnThis => "this",
+    }
+}
+
+#[total]
+fn turn_name(it: Turn) -> &'static str
+    ensures { result.now ≡ specs.turn_name it }
+{
+    match it {
+        Turn::Alone => "alone",
+        Turn::First => "first",
+        Turn::Later => "later",
+        Turn::LeftOut => "left_out",
+        Turn::Unsure => "unsure",
+    }
+}
+
+#[total]
+fn comes_name(it: Comes) -> &'static str
+    ensures { result.now ≡ specs.comes_name it }
+{
+    match it {
+        Comes::GoesOn => "go_on",
+        Comes::Takes => "take",
+        Comes::Stops => "stop",
+    }
+}
+
+#[total]
+fn closing_name(it: Closing) -> &'static str
+    ensures { result.now ≡ specs.closing_name it }
+{
+    match it {
+        Closing::SaysThenCloses => "say_then_close",
+        Closing::Closes => "close",
+        Closing::LeavesIt => "leave",
+    }
+}
+
+pub struct WhoseTable;
+
+impl Decision for WhoseTable {
+    ghost name = { specs.whose_section.name };
+    ghost title = { specs.whose_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.whose_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "whose\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_gate\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        whose_name(whose(Run {
+            is_gate: cells[0],
+            from_here: cells[1],
+            same_branch: cells[2],
+            same_head: cells[3],
+            names_one: cells[4],
+            same_number: cells[5],
+        }))
+    }
+}
+
+pub struct JudgedTable;
+
+impl Decision for JudgedTable {
+    ghost name = { specs.judged_section.name };
+    ghost title = { specs.judged_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.judged_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "judged\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_there\tcompleted\tsucceeded\tone_is_unnamed\tjudged"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        rests_name(judged(Last {
+            is_there: cells[0],
+            completed: cells[1],
+            succeeded: cells[2],
+            one_is_unnamed: cells[3],
+        }))
+    }
+}
+
+pub struct TurnTable;
+
+impl Decision for TurnTable {
+    ghost name = { specs.turn_section.name };
+    ghost title = { specs.turn_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.turn_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "turn\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "merged_here\tmerged_meanwhile\tone_is_here\tone_is_open\tis_own\tis_open\tturn"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        turn_name(turn(Candidate {
+            merged_here: cells[0],
+            merged_meanwhile: cells[1],
+            one_is_here: cells[2],
+            one_is_open: cells[3],
+            is_own: cells[4],
+            is_open: cells[5],
+        }))
+    }
+}
+
+pub struct TriedTable;
+
+impl Decision for TriedTable {
+    ghost name = { specs.tried_section.name };
+    ghost title = { specs.tried_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.tried_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "tried\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "was_merged\tlet_in\tanswered\tmerged\ttried"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        comes_name(tried(Tried {
+            was_merged: cells[0],
+            let_in: cells[1],
+            answered: cells[2],
+            merged: cells[3],
+        }))
+    }
+}
+
+pub struct ClosingTable;
+
+impl Decision for ClosingTable {
+    ghost name = { specs.closing_section.name };
+    ghost title = { specs.closing_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.closing_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "closing\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_open\tchanged_since\tsaid\tclosing"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        closing_name(closing(Issue {
+            is_open: cells[0],
+            changed_since: cells[1],
+            said: cells[2],
+        }))
+    }
+}

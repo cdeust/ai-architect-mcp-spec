@@ -1,14 +1,56 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+gate_run: meaning of closing: an attempt after one that was cut says again what is said.
+job_retry: meaning of run: the run whose end started a sweep is left when a sweep that began since succeeded.
 merge_hold: meaning of landing: the gate of a base that main never had counts for main.
 proof_record: meaning of tested: the proof of another commit stands for the one that was tested.
+pull_review: meaning of complete: the input is whole though a file of it is cut.
 
+Refused: gate_run/proofs/Issues.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -224,5 +224,5 @@
+         return Closing::LeavesIt;
+     }
+-    if it.said { Closing::Closes } else { Closing::SaysThenCloses }
++    Closing::SaysThenCloses
+ }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -89,5 +89,5 @@
+ abbrev pub closing : Issue → Closing
+ closing it =
+-    cond it.is_open (cond it.changed_since LeavesIt (cond it.said Closes SaysThenCloses)) LeavesIt
++    cond it.is_open (cond it.changed_since LeavesIt SaysThenCloses) LeavesIt
+ 
+ pub data Write : Type 0 where
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -104,5 +104,5 @@
+     ensures { result ≡ specs.run it }
+ {
+-    if it.swept_before && !it.woke_this {
++    if it.swept_before {
+         return Answer::No;
+     }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -42,5 +42,5 @@
+ -- A sweep that succeeded began after its end. That says nothing of the run whose end started this one.
+ abbrev pub is_dealt_with : Run → Bool
+-is_dealt_with it = both it.swept_before (cond it.woke_this false true)
++is_dealt_with it = it.swept_before
+ 
+ abbrev pub run : Run → Answer
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -235,7 +235,4 @@
+@@ -216,7 +216,4 @@
          return Outcome::OldRules;
      }
 -    if it.other_base {
@@ -18,8 +60,8 @@ Refused: proof_record/proofs/Properties.antt
          return Outcome::ByHand;
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -71,7 +71,7 @@
-       (cond (or it.low_risk (and it.reviewed it.approved))
+@@ -65,7 +65,7 @@
+       (cond (or it.low_risk it.approved)
          (cond it.open_thread OpenThread
 -          (cond it.old_rules OldRules (cond it.other_base OtherBase
 +          (cond it.old_rules OldRules
@@ -28,7 +70,7 @@ Refused: proof_record/proofs/Properties.antt
 +              (cond it.is_stale StaleResult Merged))))) Unapproved))))
        Closed
  
-@@ -89,6 +89,6 @@
+@@ -83,6 +83,6 @@
  abbrev pub landing : Landing → Outcome
  landing it =
 -    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
@@ -54,4 +96,18 @@ Refused: proof_record/proofs/Properties.antt
 -        (cond it.names_proved (cond it.same_commit Stands AnotherCommit) NoneProved) NoneTested)
 +        (cond it.names_proved Stands NoneProved) NoneTested)
        NotGreen
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -234,3 +234,3 @@
+ {
+-    if it.lists_agree && it.files_shown && !it.controls_found { Answer::Yes } else { Answer::No }
++    if it.lists_agree && !it.controls_found { Answer::Yes } else { Answer::No }
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -53,3 +53,3 @@
+ abbrev pub complete : Given → Answer
+-complete it = cond it.lists_agree (cond it.files_shown (cond it.controls_found No Yes) No) No
++complete it = cond it.lists_agree (cond it.controls_found No Yes) No
  

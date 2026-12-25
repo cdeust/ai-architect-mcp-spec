@@ -5,7 +5,7 @@ byte (docs/design/proved-ci-decisions.md). The rule is in the program and nowher
 caller gives the facts, and a question that the table does not answer is an error.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -67,3 +67,11 @@ class ProvedTable:
         for row in rows:
             held = self.holds("held", held, lambda one=row: counts(one))
         return held
+
+    def several(self, rows: Sequence[Any], counts: Callable[[Any], bool]) -> bool:
+        """Whether more than one row counts: one does, and so does one of those after the first that does
+        (`several` of rattle/review_request)."""
+        for place, row in enumerate(rows):
+            if self.some([row], counts):
+                return self.some(rows[place + 1 :], counts)
+        return False

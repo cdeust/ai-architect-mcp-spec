@@ -374,8 +374,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   (`scripts/rattle_record.py stands`, which reads that from a proved table), so a
   decision whose proof fails, is left out or is of another commit is a red gate
   ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
-  `gate-macos` (macOS 26) stays one job that runs the whole gate, as
-  architect-os keeps its own. On Linux the jobs that run a sandbox install
+  `gate-macos` (macOS 26) stays one job that runs every check, as
+  architect-os keeps its own; the mutants are the work of Linux alone. On Linux the jobs that run a sandbox install
   bubblewrap, socat and ripgrep from the Ubuntu archive and allow
   unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
   does; PyYAML comes from a place outside the home on both systems, for the
@@ -395,21 +395,27 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
 - **The merge** (`pipeline-after-merge.yml`, resolver in
   `pipeline-post-merge.yml`): woken by the completion of the gate or of the
   Claude review, in either order, it merges a pull request when `gate-linux`,
-  `gate-linux-proofs` and `gate-macos` succeeded on its head and the latest Claude verdict that
-  links a `claude-review.yml` run of that same head, whose `PR Review` step
-  ran, is `Verdict: approve`, posted by `claude[bot]` (type Bot). The
-  verdict counts only in the form the review's prompt prescribes: the two
-  final lines of the comment, exactly the link
-  `[View job run](https://github.com/<this repository>/actions/runs/<id>)`
-  of a review run of the head, then `Verdict: approve` or `Verdict: block`,
-  and no other `Verdict:` line in the comment. A block,
-  a missing or failed review, a verdict of another head or one that links
-  no review run of the head holds the merge. So does a review that began before
-  the pull request got the base that it has: it read another change, so push to
-  the branch; a red gate refuses it; a
-  `hold` or `do-not-merge` label, or "do not merge" in the title, holds it.
-  So does a review thread that a person with a role on the repository opened
-  and nobody resolved: the gate and the Claude review can both pass beside a
+  `gate-linux-proofs` and `gate-macos` succeeded in its last gate on its head and
+  the last Claude review of that head ended with the step `Verdict approve`. The
+  gate is the one in which GitHub names the pull request by its number: the run
+  of another one that has the same commit counts for nothing, and an older one
+  that succeeded does not stand in for one that failed or runs since. The review
+  counts only when it ran from `main`'s file, on `workflow_run`, and when its
+  title names the branch and the head of the pull request, which that file
+  writes. An attempt whose budget admits no review is passed over, and what
+  the run said before stands; a last review that gave no verdict holds the
+  merge, and no older one stands in for it. So does a verdict on another diff
+  than the one the merge makes, and a run started again that finds something
+  after that review. No comment is read. A block, a review that is
+  still running, a missing one, or one of another head holds the merge; a red
+  gate refuses it; a `hold` or `do-not-merge` label, or "do not merge" in the
+  title, holds it. A draft and a closed pull request wait too. A merge that waits
+  is no failure of `main`: the run ends green, and its notice says what wakes the
+  merge again. The Pipeline runs when a draft is marked as ready and when a pull
+  request is reopened, and its end wakes the resolver. Once the title or the
+  label holds no more, run the Pipeline of the head again.
+  A review thread that a person with a role on the repository opened and nobody
+  resolved holds the merge: the gate and the Claude review can both pass beside a
   finding (pull request 513 merged so, and issues 514 to 517 came of it).
   The job that merges runs once at a time, in the order the runs came
   (`concurrency` with `queue: max`), so each reads what the one before it left.
@@ -430,39 +436,58 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   is a new run of the resolver, which the next gate, review or Pipeline of the
   head starts, or the same run started again.
   The run that merges tests the commit. One that is started again tests it too,
-  for it may have merged and stopped, unless a push of `main` tests it.
+  for it may have merged and stopped, unless a push of `main` tests it. It finds
+  what it merged in `main`, by its time and by who merged, whatever became of the
+  branch since. When GitHub gave no answer to its request, it finds the pull request
+  by the number that it wrote on its job.
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
-  What holds a merge is read from a table that a proved program prints
-  (`rattle/merge_hold`), checked out from `main` with its reader
-  (`.github/claude-review/merge_hold.py`) at the turn of the job.
-  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
-  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
-  while the branch protection requires it) is held, not failed: the
-  Pipeline's completion wakes the resolver again.
+  Which gate and which pull request it judges, what holds a merge, and what its
+  reviews say of it are read from the tables that three proved programs print
+  (`rattle/gate_run`, `rattle/merge_hold` and `rattle/review_hold`), checked out
+  from `main` with their readers (`.github/claude-review/gate_run.py`,
+  `merge_hold.py` and `claude_verdict.py`) at the turn of the job. What can change while the
+  rest is read is read once more right before the merge is asked for: the
+  state of the pull request, its title, its labels, its base, what its reviews
+  say, its threads and what git says of `main`.
+  The Pipeline of pull requests wakes it too. A merge that GitHub refuses for a
+  required check of `main` (the Pipeline's `merge`, while the branch protection
+  requires it) is held, not failed: the Pipeline's completion wakes the resolver
+  again. So is one whose branch moved on meanwhile, for the new head has its own
+  gate, and one that was closed or made a draft. One that someone else merged
+  meanwhile is tested here, unless a push of `main` tests it. Any other refusal
+  ends the run red, and its message says to run the job again, unless another
+  pull request with the same commit is merged after it.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
   (ADR-1126; architect-os keeps the same path, with its own file list).
   The files are matched by their whole path from the root, as architect-os
   does: the root's `package.json` and `pnpm-lock.yaml`, never the manifest
-  of a workspace package, which is reviewed. The owner mention
-  (`scripts/ci-mention/request.py`) posts as `claude[bot]`, so it turns every
-  run link of its answer into plain text and every line that starts with
-  `Verdict:` into a code span before it posts. What the resolver cannot
-  merge the owner merges by hand, as in architect-os: a pull request that
-  edits `claude-review.yml` (the action does not review a workflow that
-  differs from main's), a pull request from a fork, a Dependabot update that
-  is not low-risk, and a pull request that changes what judges it: the
+  of a workspace package, which is reviewed. What the resolver cannot
+  merge the owner merges by hand, as in architect-os: a pull request from a
+  fork (no review is made of it), a Dependabot update that is not low-risk,
+  and a pull request that changes what judges pull requests: the
+  Claude reviews with every file they load (`.github/workflows/claude-*`,
+  `.github/claude/`, `.github/claude-review/`,
+  `.github/claude-security-review/`, `scripts/ci_review_*`, `scripts/lib/`),
+  what they tell a session to read and the documents that names (`REVIEW.md`,
+  this file, `SECURITY.md`, `docs/ASSURANCE-CASE.md`,
+  `docs/agent-guidance.md`, `docs/design/proved-ci-decisions.md`,
+  `docs/design/reviews-of-any-size.md`), what Claude Code reads by itself in
+  any folder (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`), the
+  merge itself (`pipeline-after-merge.yml`, `pipeline-post-merge.yml`,
+  `scripts/ci_merged_commit.sh`, `low_risk_files` in `ci.json`), the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
-  `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
+  `pnpm-workspace.yaml` or an `.npmrc` (at the root or
   below, which sets how the install lays packages out), a compiled file of
   Python (`__pycache__/`, `*.pyc`, `*.pyd`, `*.so`: it runs in place of the
   source beside it, and the review reads no line of it), or what runs the
   proofs (the part `proves` of `rattle/surface.json` and, anywhere in
   `rattle/`, the files that Bazel reads for itself: `BUILD`, `*.bazel`,
   `*.bzl`, `.bazel*`, `MODULE.bazel.lock`, `WORKSPACE*`), which the resolver
-  holds with "the PR changes what judges it, and the owner merges it by hand";
+  holds with "the PR changes what judges pull requests, and the owner merges
+  it by hand";
   and one the gate refuses for a change to `onlyBuiltDependencies`, to the
   lockfile entries of a dependency it lists (a Dependabot update of
   better-sqlite3 included) or to the hosted lanes. No agent merges. git says
@@ -475,58 +500,64 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   the tests after the merge and for the proofs, which must be of the commit
   that was tested (the job `proof-stands`), and the SEC-009 receipt names
   both.
-- A successful Claude action alone is not a completed review (#361). After the
-  action succeeds, its job must observe a published receipt of this run, using
-  the resolver's parser from the trusted default branch. Either `approve` or
-  `block` completes a review; only `approve` may permit a merge. Missing or
-  unreadable evidence fails the run, so the existing budget leaves that round
-  available for the next eligible push. No automatic provider rerun is added.
-  On a retry of the same run ID, only a new receipt or a later GitHub update
-  to a previously observed receipt counts; indistinguishable updates do not.
-- **The Claude review** (`claude-review.yml`, architect-os's): on every
-  same-repository pull request that is not a draft and not Dependabot's, at
-  most three times (`scripts/ci_review_budget.py`, ADR-1119). It runs with no
-  shell: the managed settings it installs as root deny Bash, writes and the
-  web, and the pull request reaches the reviewer as its diff, written by a
-  trusted step. The hook `.github/claude-review/comment-guard.py` refuses,
-  before it is posted, a comment that holds a mention, the shape of a
-  credential, or a line `Verdict:` anywhere but at the end of the tracking
-  comment, right after the link of the run. The managed settings and the
-  hook are checked out from `main`, never from the pull request, so a pull
-  request cannot loosen what its own review runs under; the OAuth secret is
-  a repository secret, since an environment limited to `main` would refuse
-  every `pull_request` run (its ref is `refs/pull/<n>/merge`). Only
-  `claude[bot]` may trigger the action (`allowed_bots`). There is no quota
-  measurement, no routing between reviewers and no Codex review any more.
-  The review runs Claude Sonnet 5.6 and the security review Claude Opus 5.6,
-  both at effort `medium` and on the same commit of the action
+- A successful Claude action alone is not a completed review (#361). A review
+  is complete when every part of the change has an answer of the shape the
+  workflow asks for, and only then does its last job give a verdict. A run
+  without one holds the merge, and spends no round of the budget when a part
+  never handed an answer over.
+- **The Claude review** (`claude-review.yml`,
+  [the decision](docs/design/reviews-of-any-size.md)): on every
+  same-repository pull request that is not a draft and not Dependabot's, of
+  any size, at most three times (`scripts/ci_review_budget.py`, ADR-1119).
+  The pull request only starts `claude-review-request.yml`; the review runs
+  on its completion, from the files of `main`, under the managed settings
+  installed as root and with `REVIEW.md` of `main` as its policy. A trusted
+  job divides the change into parts, and one session answers for each. The
+  job `publish`, without a model, posts the answers as `github-actions[bot]`
+  and ends with the verdict. When the result of an earlier review cannot be
+  read, the review blocks, names that run and says what to do. Each of these
+  decisions is read from a table that a proved program prints
+  (`rattle/pull_review`): change the program first
+  ([how](docs/design/proved-ci-decisions.md)). The OAuth secret is a
+  repository secret: "What differs" in the decision
+  says why. Only `claude[bot]` may trigger the action (`allowed_bots`). There
+  is no quota measurement, no routing between reviewers and no Codex review
+  any more. The review runs Claude Sonnet 5.6 and the security review Claude
+  Opus 5.6, both at effort `medium` and on the same commit of the action
   (`scripts/tests/test_ci_review_claude_runtime.py`).
 - **A job without a machine** (`job-retry.yml`, `scripts/ci_job_retry.py`,
   the machine part of architect-os's): when GitHub finds no macOS machine, it
   cancels the job after 15 to 31 minutes in the queue and the run is red with
   nothing wrong in the commit. That job starts again by itself, with the jobs
   that depend on it and no other, on `main` and on the head of an open pull
-  request; do not push for it. A job that failed on its machine is not
+  request; do not push for it. An older run is left alone when a newer one of
+  the same pull request stands for it: started again, it would cancel the
+  newer one. A job that failed on its machine is not
   started again, unless it depends on one that is: several jobs without a
   machine start together when nothing else is wrong with the run, and one at
   a time beside another failure. A job that needs others and runs whatever
-  became of them (`always()`) asks for them in its first step: failed there
+  became of them (`always()`, or `!cancelled()` without asking for the success
+  of each) asks for them in its first step: failed there
   and nowhere else, it failed for them, and keeps none of them apart. The
   program names these jobs and that step (`AGGREGATES`), and a test holds the
   list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
-  Runner". A run that a person or a newer commit cancelled stays as it is.
-  The end of each run that asks for macOS wakes it, and an hourly schedule
+  Runner". A run that a person or a newer commit cancelled stays as it is:
+  one of its jobs was cancelled without that annotation. GitHub ends a job that
+  ran past its time limit in the same way, so a run with one is left to a
+  person too, who starts its failed jobs again or pushes.
+  The end of each run that asks for macOS wakes it, and it reads that run by
+  its number: a list of GitHub can lack it for some seconds. An hourly schedule
   catches an end that was lost. It has no count of its own: GitHub runs a run
   again for 30 days and 50 times, and past that the log says that a person
   starts a new one. `scripts/tests/test_ci_job_retry_workflow.py` holds the
   list of the workflows it listens to against those that ask for macOS.
 - **The security review** (`claude-security-review.yml`, architect-os's
-  design): advisory. The reviewer returns findings as JSON and posts
-  nothing; the job `publish` validates them with
-  `.github/claude-security-review/publish.py` and posts one comment as
-  `github-actions[bot]`, which the resolver never reads. Its block holds no
-  merge. Its prompts are adapted from
+  design): advisory, once for each pull request, run and divided as the
+  other. The sessions return findings as JSON and post nothing; the job
+  `publish` validates them with `.github/claude-security-review/publish.py`
+  and posts them as `github-actions[bot]`. The resolver never reads it: its
+  block holds no merge. Its prompts are adapted from
   `anthropics/claude-code-security-review` (provenance at the head of each
   file).
 - **The Pipeline of pull requests** (`pipeline.yml`: contract, unit,

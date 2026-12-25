@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -71,6 +72,35 @@ class GitHubAnswersTests(unittest.TestCase):
         # The resolver knows a merge that GitHub does not let through by this end.
         with self.refused("^GitHub PUT /x: HTTP 405$"):
             self.answers(refusal).request("PUT", "/x", {})
+
+    def test_a_refusal_carries_what_github_says_of_it(self):
+        """For a caller that has to know which one it is. An answer that has no message says nothing."""
+        for body, why in (
+            (b'{"message": "Base branch was modified", "status": "405"}', "Base branch was modified"),
+            (b"the body", ""), (b"[]", ""), (b"{}", ""), (b"3", ""), (b"\xff", ""), (None, ""),
+        ):  # fmt: skip
+            with self.subTest(body), self.assertRaises(self.ns["Refused"]) as caught:
+                refusal = HTTPError(f"{API}/x", 405, "the reason", {}, io.BytesIO(body or b""))
+                if body is None:
+                    refusal.read = mock.Mock(side_effect=TimeoutError("silent"))
+                self.answers(refusal).request("PUT", "/x", {})
+            self.assertEqual((caught.exception.status, caught.exception.why), (405, why))
+
+    def test_only_a_code_of_a_wrong_request_is_a_refusal(self):
+        """A redirect that is not followed, and a fault of the server, say nothing of what was done."""
+        for code, refuses in ((308, False), (399, False), (400, True), (499, True), (500, False), (502, False)):
+            with self.subTest(code), self.refused(f"^GitHub PUT /x: HTTP {code}$") as caught:
+                refusal = HTTPError(f"{API}/x", code, "", {}, io.BytesIO(b'{"message": "x"}'))
+                self.answers(refusal).request("PUT", "/x", {})
+            self.assertEqual(isinstance(caught.exception, self.ns["Refused"]), refuses)
+
+    def test_a_merge_that_github_still_works_on_is_not_refused(self):
+        """It can still make it: a refusal would let the resolver merge the next one."""
+        for said in (b"Merge already in progress", b"Merge already in progress. Try again."):
+            body = io.BytesIO(b'{"message": "%s"}' % said)
+            with self.subTest(said), self.refused("^GitHub PUT /x: HTTP 405$") as caught:
+                self.answers(HTTPError(f"{API}/x", 405, "the reason", {}, body)).request("PUT", "/x", {})
+            self.assertIs(type(caught.exception), self.ns["PostMergeError"])
 
     def test_what_is_no_whole_answer_is_unreadable(self):
         for answer in (TimeoutError("silent"), ConnectionResetError(), IncompleteRead(b"{"), b"{", b"<html>", b"\xff"):

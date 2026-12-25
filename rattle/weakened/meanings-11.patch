@@ -1,36 +1,50 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
-merge_hold: meaning of landing: a change of what judges a pull request is merged by the resolver.
+merge_hold: meaning of landing: a gate that ran by files of the pull request counts.
+pull_review: meaning of loss_carried: a loss that nobody was told of is forgotten.
 
 Refused: merge_hold/proofs/Holds.antt
+Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -238,7 +238,4 @@
-         return Outcome::OtherBase;
+@@ -222,7 +222,4 @@
+         return Outcome::ByHand;
      }
--    if it.changes_its_judge {
--        return Outcome::ByHand;
+-    if it.other_judges {
+-        return Outcome::OtherJudges;
 -    }
-     if it.other_judges {
-         return Outcome::OtherJudges;
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+ }
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -72,6 +72,6 @@
+@@ -66,6 +66,6 @@
          (cond it.open_thread OpenThread
            (cond it.old_rules OldRules (cond it.other_base OtherBase
 -            (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
 -              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
-+            (cond it.other_judges OtherJudges
++            (cond it.changes_its_judge ByHand
 +              (cond it.is_stale StaleResult Merged))))) Unapproved))))
        Closed
  
-@@ -89,6 +89,6 @@
- abbrev pub landing : Landing → Outcome
+@@ -84,5 +84,5 @@
  landing it =
--    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+     cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
 -      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
-+    cond it.old_rules OldRules (cond it.other_base OtherBase
-+      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged)))
++      (cond it.is_stale StaleResult Merged)))
  
  abbrev pub its_request : Pull → Said
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -324,3 +324,3 @@
+ {
+-    if it.results_known || it.loss_said { Answer::No } else { Answer::Yes }
++    Answer::No
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -72,3 +72,3 @@
+ abbrev pub loss_carried : Telling → Answer
+-loss_carried it = cond it.results_known No (cond it.loss_said No Yes)
++loss_carried _ = No
+ 

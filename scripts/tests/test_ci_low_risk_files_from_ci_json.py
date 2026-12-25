@@ -86,12 +86,8 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
                 with self.assertRaises(self.ns["PostMergeError"]) as caught:
                     self.of(document)
                 self.assertIn("low_risk_files: missing", str(caught.exception))
-
-    def test_a_missing_key_is_not_a_merge_that_waits(self):
-        # ADR-1128: only a WAITING message ends green; this one must end red.
-        self.assertFalse(
-            "ci.json: low_risk_files: missing".startswith(self.ns["WAITING"])
-        )
+                # ADR-1128: only a merge that waits ends green; this one must end red.
+                self.assertNotIsInstance(caught.exception, self.ns["Held"])
 
     def test_a_malformed_list_fails_the_resolver(self):
         for listed in ("uv.lock", [""], [7], ["a/uv.lock"], {"uv.lock": True}, None):

@@ -14,7 +14,7 @@ import unittest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rattle_played import git, write
+from rattle_played import every_file, git, write
 from resolver_played import REPO, ROOT, resolver
 
 SURFACE = runpy.run_path(str(ROOT / "scripts/lib/surface.py"))
@@ -36,27 +36,6 @@ APART = re.compile(r"docs/.*|.*\.md|scripts/tests/.*|.*\.test\.\w+|.*/__tests__/
 BUILT = "mcp-server/index.js"
 
 
-def the_files():
-    """Those of this repository, but for what .gitignore names. The gate runs this on the files of a commit alone, with
-    no repository of git around them: one that knows of none of them lists them all."""
-    with tempfile.TemporaryDirectory() as folder:
-        git(folder, "init", "--quiet", "--bare")
-        listed = git(
-            folder,
-            "--work-tree",
-            str(ROOT),
-            "-C",
-            str(ROOT),
-            "--git-dir",
-            folder,
-            "ls-files",
-            "-z",
-            "--others",
-            "--exclude-standard",
-        )
-    return [path for path in listed.split("\0") if path and (ROOT / path).is_file()]
-
-
 def covers(path):
     return any(path == one or path.startswith(f"{one}/") for one in EVERY)
 
@@ -67,7 +46,7 @@ def is_missed(path, text):
 
 
 def files_of(path):
-    return [it for it in the_files() if it == path or it.startswith(f"{path}/")]
+    return [it for it in every_file() if it == path or it.startswith(f"{path}/")]
 
 
 @cache
@@ -185,8 +164,8 @@ def deciding(texts, judges):
         found |= more
 
 
-TEXTS = {path: (ROOT / path).read_text(encoding="utf-8", errors="replace") for path in the_files()}
-JUDGES = resolver()["judges_the_pull_request"]
+TEXTS = {path: (ROOT / path).read_text(encoding="utf-8", errors="replace") for path in every_file()}
+JUDGES = resolver()["judges_pull_requests"]
 
 
 class ListTests(unittest.TestCase):
@@ -293,7 +272,7 @@ class ListTests(unittest.TestCase):
 
     def test_what_a_program_tells_of_itself_names_nothing(self):
         said = strings_of(path := ".github/claude-review/low_risk.py", TEXTS[path])
-        self.assertIn("low_risk_files", said)
+        self.assertIn("ci.json", said)
         self.assertFalse([one for one in said if "Dependabot minor or patch" in one])
         self.assertEqual(strings_in({"a": ["x", {"b": "y", "c": 7}], "d": None}), ["x", "y"])
         # A change of these files starts it: that is no use of them.

@@ -1,0 +1,227 @@
+-- What the Claude reviews of a pull request say of its merge.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.review_hold.types use
+    Approves, Awaited, Blocked, Blocks, Free, Hold, Jobs, Moved, NoVerdict, OldBase, OtherBlocks,
+    Others, Review, Reviews, Run, Running, Silent, Unanswered, Unmade, Word
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+-- ---- One attempt, one run, one review
+
+-- Past its budget a run makes no review, and says so with the job that it leaves out.
+abbrev pub passed_over : Jobs → Answer
+passed_over it =
+    cond it.budget_skipped Yes (cond it.budget_ended_well (cond it.input_skipped Yes No) No)
+
+abbrev pub still_runs : Run → Answer
+still_runs it = cond it.of_head (cond it.ended No Yes) No
+
+-- A review of the change that is to be merged: exactly one of the two verdicts, read from where the head leaves main.
+abbrev pub of_the_change : Review → Word
+of_the_change it =
+    cond it.approves (cond it.blocks NoVerdict (cond it.same_base Approves OldBase))
+      (cond it.blocks (cond it.same_base Blocks OldBase) NoVerdict)
+
+-- A review of another head that nobody was given since may have found what this head still has.
+abbrev pub of_another : Review → Word
+of_another it = cond it.approves (cond it.blocks OtherBlocks Approves) OtherBlocks
+
+abbrev pub review : Review → Word
+review it =
+    cond it.last_of_head (of_the_change it)
+      (cond it.given_later Silent (cond it.of_head (of_the_change it) (of_another it)))
+
+-- ---- All of them
+
+abbrev pub hold : Reviews → Hold
+hold it =
+    cond (cond it.asked (cond it.taken_up false true) false) Awaited
+      (cond it.running Running (cond it.made (cond it.unanswered Unanswered
+        (cond it.moved Moved (cond it.blocked Blocked (cond it.others Others Free))))
+        Unmade))
+
+-- What GitHub has of the pull request, with any number of runs and of reviews.
+pub record Found : Type 0 where
+  pub asked : Bool
+  pub taken_up : Bool
+  pub runs : List Run
+  pub reviews : List Review
+
+abbrev pub waits : Run → Bool
+waits it = is_yes (still_runs it)
+
+abbrev pub is_last : Review → Bool
+is_last it = it.last_of_head
+
+abbrev pub is_unanswered : Review → Bool
+is_unanswered it = elim (review it) [
+  | Silent ↦ false | NoVerdict ↦ true | OldBase ↦ false | Blocks ↦ false | OtherBlocks ↦ false
+  | Approves ↦ false
+]
+
+abbrev pub is_moved : Review → Bool
+is_moved it = elim (review it) [
+  | Silent ↦ false | NoVerdict ↦ false | OldBase ↦ true | Blocks ↦ false | OtherBlocks ↦ false
+  | Approves ↦ false
+]
+
+abbrev pub is_blocked : Review → Bool
+is_blocked it = elim (review it) [
+  | Silent ↦ false | NoVerdict ↦ false | OldBase ↦ false | Blocks ↦ true | OtherBlocks ↦ false
+  | Approves ↦ false
+]
+
+abbrev pub is_others : Review → Bool
+is_others it = elim (review it) [
+  | Silent ↦ false | NoVerdict ↦ false | OldBase ↦ false | Blocks ↦ false | OtherBlocks ↦ true
+  | Approves ↦ false
+]
+
+abbrev pub reviews_of : Found → Reviews
+reviews_of it = record {
+  asked = it.asked;
+  taken_up = it.taken_up;
+  running = finds waits it.runs;
+  made = finds is_last it.reviews;
+  unanswered = finds is_unanswered it.reviews;
+  moved = finds is_moved it.reviews;
+  blocked = finds is_blocked it.reviews;
+  others = finds is_others it.reviews;
+}
+
+abbrev pub is_free : Hold → Bool
+is_free it = elim it [
+  | Free ↦ true | Awaited ↦ false | Running ↦ false | Unmade ↦ false | Unanswered ↦ false
+  | Moved ↦ false | Blocked ↦ false | Others ↦ false
+]
+
+abbrev pub leaves_free : Found → Bool
+leaves_free it = is_free (hold (reviews_of it))
+
+-- ---- The table
+
+abbrev pub word_name : Word → List ℕ
+word_name Silent = ascii "silent"
+word_name NoVerdict = ascii "unanswered"
+word_name OldBase = ascii "moved"
+word_name Blocks = ascii "blocked"
+word_name OtherBlocks = ascii "others"
+word_name Approves = ascii "approves"
+
+abbrev pub hold_name : Hold → List ℕ
+hold_name Free = ascii "free"
+hold_name Awaited = ascii "awaited"
+hold_name Running = ascii "running"
+hold_name Unmade = ascii "unmade"
+hold_name Unanswered = ascii "unanswered"
+hold_name Moved = ascii "moved"
+hold_name Blocked = ascii "blocked"
+hold_name Others = ascii "others"
+
+abbrev pub passed_over_cells : Jobs → List Bool
+passed_over_cells it = [ it.budget_skipped, it.budget_ended_well, it.input_skipped ]
+
+abbrev pub passed_over_of : (cells : List Bool) → Jobs
+passed_over_of cells = record {
+  budget_skipped = get_or cells 0 false;
+  budget_ended_well = get_or cells 1 false;
+  input_skipped = get_or cells 2 false;
+}
+
+abbrev pub passed_over_answer : (cells : List Bool) → List ℕ
+passed_over_answer cells = answer_name (passed_over (passed_over_of cells))
+
+abbrev pub passed_over_section : Section
+passed_over_section = record {
+  name = ascii "passed_over\t";
+  title = ascii "budget_skipped\tbudget_ended_well\tinput_skipped\tpassed_over";
+  columns = 3;
+  answer = passed_over_answer;
+}
+
+abbrev pub still_runs_cells : Run → List Bool
+still_runs_cells it = [ it.of_head, it.ended ]
+
+abbrev pub still_runs_of : (cells : List Bool) → Run
+still_runs_of cells = record {
+  of_head = get_or cells 0 false;
+  ended = get_or cells 1 false;
+}
+
+abbrev pub still_runs_answer : (cells : List Bool) → List ℕ
+still_runs_answer cells = answer_name (still_runs (still_runs_of cells))
+
+abbrev pub still_runs_section : Section
+still_runs_section = record {
+  name = ascii "still_runs\t";
+  title = ascii "of_head\tended\tstill_runs";
+  columns = 2;
+  answer = still_runs_answer;
+}
+
+abbrev pub review_cells : Review → List Bool
+review_cells it =
+    [ it.last_of_head, it.given_later, it.of_head, it.approves, it.blocks, it.same_base ]
+
+abbrev pub review_of : (cells : List Bool) → Review
+review_of cells = record {
+  last_of_head = get_or cells 0 false;
+  given_later = get_or cells 1 false;
+  of_head = get_or cells 2 false;
+  approves = get_or cells 3 false;
+  blocks = get_or cells 4 false;
+  same_base = get_or cells 5 false;
+}
+
+abbrev pub review_answer : (cells : List Bool) → List ℕ
+review_answer cells = word_name (review (review_of cells))
+
+abbrev pub review_section : Section
+review_section = record {
+  name = ascii "review\t";
+  title = ascii "last_of_head\tgiven_later\tof_head\tapproves\tblocks\tsame_base\treview";
+  columns = 6;
+  answer = review_answer;
+}
+
+abbrev pub hold_cells : Reviews → List Bool
+hold_cells it =
+    [ it.asked, it.taken_up, it.running, it.made, it.unanswered, it.moved, it.blocked, it.others ]
+
+abbrev pub hold_of : (cells : List Bool) → Reviews
+hold_of cells = record {
+  asked = get_or cells 0 false;
+  taken_up = get_or cells 1 false;
+  running = get_or cells 2 false;
+  made = get_or cells 3 false;
+  unanswered = get_or cells 4 false;
+  moved = get_or cells 5 false;
+  blocked = get_or cells 6 false;
+  others = get_or cells 7 false;
+}
+
+abbrev pub hold_answer : (cells : List Bool) → List ℕ
+hold_answer cells = hold_name (hold (hold_of cells))
+
+abbrev pub hold_section : Section
+hold_section = record {
+  name = ascii "hold\t";
+  title = ascii "asked\ttaken_up\trunning\tmade\tunanswered\tmoved\tblocked\tothers\thold";
+  columns = 8;
+  answer = hold_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables
+      [ held_section, passed_over_section, still_runs_section, review_section, hold_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

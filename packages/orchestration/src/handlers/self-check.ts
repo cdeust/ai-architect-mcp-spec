@@ -33,7 +33,7 @@ import {
   type JudgeVerdict,
 } from "@prd-gen/core";
 import { VERIFY_BUDGET_QUESTION_ID } from "./protocol-ids.js";
-import { documentSections, prdSections } from "../section-plan.js";
+import { prdSections } from "../section-plan.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import {
   resolveVerifyBudget,

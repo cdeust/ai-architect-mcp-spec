@@ -15,11 +15,13 @@ name: Pipeline after merge
 # until the ruleset of docs/design/ruleset-main.json is applied, main's branch
 # protection requires the Pipeline's `merge` check, a merge PUT made before it
 # completes is refused and held, and only that completion comes after it.
+# The review runs on `workflow_run`, so GitHub files it under main
+# (docs/design/reviews-of-any-size.md): the branch says nothing of a run here, and the
+# condition of the job reads its event.
 on:
   workflow_run:
     workflows: [gate, PR Review, Pipeline]
     types: [completed]
-    branches-ignore: [main]
 
 permissions:
   contents: read
@@ -27,7 +29,7 @@ permissions:
 jobs:
   pipeline:
     if: >-
-      github.event.workflow_run.event == 'pull_request'
+      contains(fromJSON('["pull_request", "workflow_run"]'), github.event.workflow_run.event)
       && github.event.workflow_run.conclusion == 'success'
     # Only the completion engine is callable. It has no PR review job or OAuth
     # secret. Its jobs narrow these permissions; no caller concurrency.
@@ -35,6 +37,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: read
+      checks: read
       issues: write
       # For the job that signs what the proof of the merge came to, and no other (proof-record.yml).
       id-token: write

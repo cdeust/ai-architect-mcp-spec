@@ -112,26 +112,55 @@ architect-os runs). It starts at once: it waited already, and a place in the que
 
 - *With which others.* None that failed on its machine, but those that depend on it, which GitHub
   starts with it. GitHub takes one request for a run that has ended: for one job, or for every
-  failed one. When each bad job of the run had no machine they start together, and a job that
-  failed only for want of them does not count: `gate-linux` is red when a lane had no machine, and
-  would have made the lanes start one after the other. It is known by its workflow, its name and
-  its first step, which asks for the jobs it needs, and by no other step having failed
-  (`AGGREGATES`). The first version knew it by a step whose name begins with `Require`: any check
-  may have one (review of pull request 518). Beside any other, they start one at a time, the one
-  that has waited longest first, and the end of each attempt wakes the program for the next. GitHub
-  lists the jobs an attempt did not run as copies, without the annotation (run 51194495549 of
-  architect-os, attempts 1 and 2), so the program reads the original's.
+  failed one. When each bad job of the run had no machine they start together, and a job that failed
+  only for want of them does not count: `gate-linux` is red when a lane had no machine, and would
+  have made the lanes start one after the other. It is known by the file of its workflow, its name and
+  its first step, which asks for the jobs it needs, and by no other step having failed (`AGGREGATES`).
+  The name of a workflow says nothing: GitHub gives the title of the run in its place when the file has
+  a `run-name`, and a pull request runs its own file. The
+  jobs that say whether the proof is of the tested commit run whatever became of the proof, and are
+  known the same way. A test reads the workflows for the jobs that run when one they need did not
+  succeed, so a new one is noticed. The first version knew it by a step whose name begins with
+  `Require`: any check may have one (review of pull request 518). Beside any other, they start one
+  at a time, the one that has waited longest first, and the end of each attempt wakes the program
+  for the next. GitHub lists the jobs an attempt did not run as copies, without the annotation (run
+  51194495549 of architect-os, attempts 1 and 2), so the program reads the original's. The copy of a
+  job without a machine has no number of a machine, where the original has 0, and GitHub calls that
+  attempt `cancelled`, not failed (run 51537229102 of ai-architect-mcp-codebase, attempt 2). The first
+  version read the failed runs alone and the number 0, so the second of two such jobs never had its
+  turn.
 - *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
-  failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
-  ends `cancelled` and not `failure`, and is left as it is.
-- *Which run.* Those of `main`, and those of the head of an open pull request.
+  failure of the code passes for one. A run that a person or a newer commit cancelled ends `cancelled`
+  too, and is left as it is: a job of it was cancelled, and GitHub does not say that it had no machine
+  for that one. Such a job is `halted`, and of a run that ended cancelled with one, nothing starts. GitHub
+  says no more of a job that ran past its time limit (run 45162457452 of architect-os: three jobs
+  cancelled after 360 minutes), so a run with one is left as it is too: it is red for that job whatever
+  becomes of the others, and who starts it again starts them all. A
+  first attempt copies no job, so one that ended cancelled is not looked into.
+- *Which run.* Those of `main`, and those of the head of an open pull request. Of a pull request, only
+  the last run of a workflow that lets a newer one cancel the older (`cancel-in-progress`): one that is
+  closed and opened again has a second run at the same head, and the first, started again, would be the
+  newer of the two and cancel it. The number of the pull request says which runs are of the same one, for a
+  branch can have one into each base. It says too which pull request has to be open: another branch can be
+  put on the same commit, and have one of its own. Without a number, it is one of the branch of the run.
 - *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times, its limits,
   then the log names the run and says that a person starts a new one.
 - *What wakes it.* The end of every run of a workflow that asks for a macOS machine, and an
   hourly schedule for an end that was lost. Asked for every two hours in architect-os, GitHub
-  gave a schedule every 7.7 hours in the median, so it cannot be the only one.
+  gave a schedule every 7.7 hours in the median, so it cannot be the only one. The run that woke it is read by
+  the number that the event gives, and no sweep before stands for this one: a list of GitHub can lack a run
+  for some seconds after its end (run 51703929510 of ai-architect-mcp-codebase: ended at 02:08:20, in the
+  list at 02:08:25, not yet at 02:08:23). The first version read the lists alone, so a sweep that was given
+  one without that run succeeded, and every later one passed the run over. For the same reason each sweep
+  that waits has its turn (`queue: max`): cancelled by a newer one, it would leave its run to the lists.
+- *Which sweep was the last.* A run of this repository, on `main`, started by one of the two events of the
+  file. The first version asked for the last run of the file on a branch called `main`. A pull request from
+  the `main` of a fork can give the file an event of its own: its run has that name and that branch, and
+  the runs that ended before it began were passed over.
 - *What it costs.* A run is looked into once for each attempt, so the history adds nothing but
   the pages of its list.
+- *What it cannot read.* Any error while one run is looked into is named in the log, stops no other run, and
+  ends the sweep red. The next one then reads again all that ended since the last that succeeded.
 
 **No verdict here reads an output of a workflow it calls.** GitHub gives none when the called run
 ends cancelled, and architect-os lost a green Linux verdict to that. `gate-linux` reads the result
@@ -200,7 +229,10 @@ machine or a commit that is no longer the head of an open pull request.
 
 ## What this does not show
 
-- One job at a time beside a failure, and a run that ended in the second of the last sweep, have
-  run against the tests' GitHub only: it serves both events of `job-retry.yml` from `main`.
+- One job at a time beside a failure, a run that ended in the second of the last sweep, and one
+  read by its number before a list has it have run against the tests' GitHub only: it serves both
+  events of `job-retry.yml` from `main`.
+- A run whose end woke nothing, and that the lists of the next sweep lacked as well, is not started
+  again: two faults of GitHub on the same run. It stays red, and a person starts it.
 - The expected time of a lane is an average. The time of a mutant is not known before it runs, so
   the longest lane can last longer, as above.

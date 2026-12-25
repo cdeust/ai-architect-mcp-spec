@@ -1,0 +1,134 @@
+-- Which pull request a request for a Claude review is of.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.review_request.types use Head, Opener, Pull
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+-- ---- One author, one pull request, one branch
+
+-- What Dependabot opens is judged elsewhere, whatever else GitHub says of its account.
+abbrev pub admitted : Opener → Answer
+admitted it = cond it.dependabot No (cond it.trusted Yes (cond it.its_app Yes No))
+
+abbrev pub candidate : Pull → Answer
+candidate it =
+    cond it.is_open
+      (cond it.this_head
+        (cond it.from_here
+          (cond it.into_default (cond it.into_here (cond it.admitted Yes No) No) No)
+          No)
+        No)
+      No
+
+abbrev pub found : Head → Answer
+found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
+
+-- ---- All the pull requests that GitHub lists
+
+-- One as GitHub lists it: what makes it a candidate, and whether it is ready, which a draft is not.
+pub record Listed : Type 0 where
+  pub facts : Pull
+  pub ready : Bool
+
+abbrev pub is_candidate : Listed → Bool
+is_candidate it = is_yes (candidate it.facts)
+
+abbrev pub is_ready : Listed → Bool
+is_ready it = cond (is_candidate it) it.ready false
+
+-- A candidate comes after another one.
+abbrev pub several : List Listed → Bool
+several [] = false
+several (one ∷ later) = cond (is_candidate one) (finds is_candidate later) (several later)
+
+abbrev pub head_of : List Listed → Head
+head_of pulls = record {
+  some = finds is_candidate pulls;
+  several = several pulls;
+  ready = finds is_ready pulls;
+}
+
+abbrev pub is_found : List Listed → Bool
+is_found pulls = is_yes (found (head_of pulls))
+
+-- ---- The table
+
+abbrev pub admitted_cells : Opener → List Bool
+admitted_cells it = [ it.trusted, it.its_app, it.dependabot ]
+
+abbrev pub admitted_of : (cells : List Bool) → Opener
+admitted_of cells = record {
+  trusted = get_or cells 0 false;
+  its_app = get_or cells 1 false;
+  dependabot = get_or cells 2 false;
+}
+
+abbrev pub admitted_answer : (cells : List Bool) → List ℕ
+admitted_answer cells = answer_name (admitted (admitted_of cells))
+
+abbrev pub admitted_section : Section
+admitted_section = record {
+  name = ascii "admitted\t";
+  title = ascii "trusted\tits_app\tdependabot\tadmitted";
+  columns = 3;
+  answer = admitted_answer;
+}
+
+abbrev pub candidate_cells : Pull → List Bool
+candidate_cells it =
+    [ it.is_open, it.this_head, it.from_here, it.into_default, it.into_here, it.admitted ]
+
+abbrev pub candidate_of : (cells : List Bool) → Pull
+candidate_of cells = record {
+  is_open = get_or cells 0 false;
+  this_head = get_or cells 1 false;
+  from_here = get_or cells 2 false;
+  into_default = get_or cells 3 false;
+  into_here = get_or cells 4 false;
+  admitted = get_or cells 5 false;
+}
+
+abbrev pub candidate_answer : (cells : List Bool) → List ℕ
+candidate_answer cells = answer_name (candidate (candidate_of cells))
+
+abbrev pub candidate_section : Section
+candidate_section = record {
+  name = ascii "candidate\t";
+  title = ascii "is_open\tthis_head\tfrom_here\tinto_default\tinto_here\tadmitted\tcandidate";
+  columns = 6;
+  answer = candidate_answer;
+}
+
+abbrev pub found_cells : Head → List Bool
+found_cells it = [ it.some, it.several, it.ready ]
+
+abbrev pub found_of : (cells : List Bool) → Head
+found_of cells = record {
+  some = get_or cells 0 false;
+  several = get_or cells 1 false;
+  ready = get_or cells 2 false;
+}
+
+abbrev pub found_answer : (cells : List Bool) → List ℕ
+found_answer cells = answer_name (found (found_of cells))
+
+abbrev pub found_section : Section
+found_section = record {
+  name = ascii "found\t";
+  title = ascii "some\tseveral\tready\tfound";
+  columns = 3;
+  answer = found_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ held_section, admitted_section, candidate_section, found_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

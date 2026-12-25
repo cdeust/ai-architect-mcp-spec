@@ -1,24 +1,52 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
-merge_hold: meaning of after: a run that merged, stopped and is started again tests nothing.
+merge_hold: meaning of landing: a change of what judges a pull request is merged by the resolver.
+pull_review: meaning of resumable: the next review starts from one that does not say all that it holds.
 
-Refused: merge_hold/proofs/After.antt
+Refused: merge_hold/proofs/Holds.antt
+Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -305,5 +305,5 @@
-         return Tester::ThePush;
+@@ -219,7 +219,4 @@
+         return Outcome::OtherBase;
      }
--    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
-+    if it.woken_by_review { Tester::TheMerge } else { Tester::ThisRun }
- }
- 
+-    if it.changes_its_judge {
+-        return Outcome::ByHand;
+-    }
+     if it.other_judges {
+         return Outcome::OtherJudges;
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -204,5 +204,5 @@
-     cond it.merged_before
-       (cond it.push_covers ThePush
--        (cond it.woken_by_review (cond it.started_again ThisRun TheMerge) ThisRun))
-+        (cond it.woken_by_review TheMerge ThisRun))
-       ThisRun
+@@ -66,6 +66,6 @@
+         (cond it.open_thread OpenThread
+           (cond it.old_rules OldRules (cond it.other_base OtherBase
+-            (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++            (cond it.other_judges OtherJudges
++              (cond it.is_stale StaleResult Merged))))) Unapproved))))
+       Closed
+ 
+@@ -83,6 +83,6 @@
+ abbrev pub landing : Landing → Outcome
+ landing it =
+-    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+-      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
++    cond it.old_rules OldRules (cond it.other_base OtherBase
++      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged)))
+ 
+ abbrev pub its_request : Pull → Said
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -307,3 +307,3 @@
+ {
+-    if it.input_complete && it.all_answered && it.all_explained { Answer::Yes } else { Answer::No }
++    if it.input_complete && it.all_answered { Answer::Yes } else { Answer::No }
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -69,3 +69,3 @@
+ abbrev pub resumable : Ended → Answer
+-resumable it = cond it.input_complete (cond it.all_answered (cond it.all_explained Yes No) No) No
++resumable it = cond it.input_complete (cond it.all_answered Yes No) No
  
