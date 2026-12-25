@@ -1,11 +1,13 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_run: meaning of closing: an attempt after one that was cut says again what is said.
+job_retry: meaning of run: the run whose end started a sweep is left when a sweep that began since succeeded.
 merge_hold: meaning of landing: the gate of a base that main never had counts for main.
 proof_record: meaning of tested: the proof of another commit stands for the one that was tested.
 pull_review: meaning of complete: the input is whole though a file of it is cut.
 
 Refused: gate_run/proofs/Issues.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
@@ -28,6 +30,24 @@ Refused: pull_review/proofs/Reviews.antt
 +    cond it.is_open (cond it.changed_since LeavesIt SaysThenCloses) LeavesIt
  
  pub data Write : Type 0 where
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -104,5 +104,5 @@
+     ensures { result ≡ specs.run it }
+ {
+-    if it.swept_before && !it.woke_this {
++    if it.swept_before {
+         return Answer::No;
+     }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -42,5 +42,5 @@
+ -- A sweep that succeeded began after its end. That says nothing of the run whose end started this one.
+ abbrev pub is_dealt_with : Run → Bool
+-is_dealt_with it = both it.swept_before (cond it.woke_this false true)
++is_dealt_with it = it.swept_before
+ 
+ abbrev pub run : Run → Answer
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -216,7 +216,4 @@

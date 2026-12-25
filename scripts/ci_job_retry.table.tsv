@@ -149,23 +149,39 @@ newer	1	1	0	0	0
 newer	1	1	0	1	0
 newer	1	1	1	0	1
 newer	1	1	1	1	0
-run	swept_before	of_pull_request	on_open_pull	replaced	run
-run	0	0	0	0	1
-run	0	0	0	1	0
-run	0	0	1	0	1
-run	0	0	1	1	0
-run	0	1	0	0	0
-run	0	1	0	1	0
-run	0	1	1	0	1
-run	0	1	1	1	0
-run	1	0	0	0	0
-run	1	0	0	1	0
-run	1	0	1	0	0
-run	1	0	1	1	0
-run	1	1	0	0	0
-run	1	1	0	1	0
-run	1	1	1	0	0
-run	1	1	1	1	0
+run	swept_before	woke_this	of_pull_request	on_open_pull	replaced	run
+run	0	0	0	0	0	1
+run	0	0	0	0	1	0
+run	0	0	0	1	0	1
+run	0	0	0	1	1	0
+run	0	0	1	0	0	0
+run	0	0	1	0	1	0
+run	0	0	1	1	0	1
+run	0	0	1	1	1	0
+run	0	1	0	0	0	1
+run	0	1	0	0	1	0
+run	0	1	0	1	0	1
+run	0	1	0	1	1	0
+run	0	1	1	0	0	0
+run	0	1	1	0	1	0
+run	0	1	1	1	0	1
+run	0	1	1	1	1	0
+run	1	0	0	0	0	0
+run	1	0	0	0	1	0
+run	1	0	0	1	0	0
+run	1	0	0	1	1	0
+run	1	0	1	0	0	0
+run	1	0	1	0	1	0
+run	1	0	1	1	0	0
+run	1	0	1	1	1	0
+run	1	1	0	0	0	1
+run	1	1	0	0	1	0
+run	1	1	0	1	0	1
+run	1	1	0	1	1	0
+run	1	1	1	0	0	0
+run	1	1	1	0	1	0
+run	1	1	1	1	0	1
+run	1	1	1	1	1	0
 again	some_stopped	several_stopped	some_broken	ended_cancelled	some_halted	too_old	no_attempt_left	again
 again	0	0	0	0	0	0	0	nothing
 again	0	0	0	0	0	0	1	nothing

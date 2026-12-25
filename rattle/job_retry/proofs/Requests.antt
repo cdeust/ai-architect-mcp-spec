@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.job_retry.specs use
-    Ended, Ends, again, evidence_of, is_broken, is_called_off, is_halted, is_stopped, job, named, request, run,
-    stands_for_it
+    Ended, Ends, again, evidence_of, is_broken, is_called_off, is_dealt_with, is_halted, is_stopped, job, named,
+    request, run, stands_for_it
 from Rattle.job_retry.types use
     AllFailed, Evidence, Halted, Job, Newer, Nothing, OneJob, Person, Request, Run
 from Rattle.row_search.specs use Among, finds, is_yes
@@ -174,8 +174,16 @@ a_person_is_asked_at_the_end ends it is =
 
 -- ---- Whether somebody waits
 
-pub nobody_waits_twice : (it : Run) → it.swept_before ≡ true → is_yes (run it) ≡ false
-nobody_waits_twice it swept = grind_qf
+pub nobody_waits_twice : (it : Run) → is_dealt_with it ≡ true → is_yes (run it) ≡ false
+nobody_waits_twice it dealt_with = grind_qf
+
+-- A sweep before says nothing of the run whose end started this one: it is asked what any new one is.
+pub what_woke_it_is_looked_into : (it : Run)
+    → it.woke_this ≡ true
+    → it.replaced ≡ false
+    → cond it.of_pull_request it.on_open_pull true ≡ true
+    → is_yes (run it) ≡ true
+what_woke_it_is_looked_into it woke stands awaited = grind_qf
 
 pub nobody_waits_for_a_closed_pull : (it : Run)
     → it.of_pull_request ≡ true

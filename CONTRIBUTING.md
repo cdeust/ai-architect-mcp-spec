@@ -543,8 +543,11 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
   Runner". A run that a person or a newer commit cancelled stays as it is:
-  one of its jobs was cancelled without that annotation.
-  The end of each run that asks for macOS wakes it, and an hourly schedule
+  one of its jobs was cancelled without that annotation. GitHub ends a job that
+  ran past its time limit in the same way, so a run with one is left to a
+  person too, who starts its failed jobs again or pushes.
+  The end of each run that asks for macOS wakes it, and it reads that run by
+  its number: a list of GitHub can lack it for some seconds. An hourly schedule
   catches an end that was lost. It has no count of its own: GitHub runs a run
   again for 30 days and 50 times, and past that the log says that a person
   starts a new one. `scripts/tests/test_ci_job_retry_workflow.py` holds the

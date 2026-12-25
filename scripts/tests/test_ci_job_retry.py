@@ -93,15 +93,31 @@ def on_main(identity, jobs, **changed):
     return run(identity, jobs, **{**of_main, **changed})
 
 
-def pull(state="open", head=HEAD, **more):
-    return {"number": 5, "state": state, "head": {"sha": head}, **more}
+def pull(state="open", head=HEAD, branch="feat/1", repo=REPO, **more):
+    """A pull request, that of the run 1 unless something else is said."""
+    return {"number": 5, "state": state, "head": {"sha": head, "ref": branch, "repo": {"full_name": repo}}, **more}
+
+
+def called(number, merge=HEAD, repo=REPO):
+    """What GitHub keeps of the workflows that a run of this pull request called with `./`."""
+    path, ref = f"{repo}/.github/workflows/gate-proof.yml@{merge}", f"refs/pull/{number}/merge"
+    return [{"path": path, "sha": merge, "ref": ref}]
+
+
+def pull_of(one):
+    """The pull request of a run, open on its head, with the number that GitHub gives in the run if it gives one."""
+    calls = one["referenced_workflows"]
+    named = {"number": int(calls[0]["ref"].split("/")[2])} if calls else {}
+    return pull(head=one["head_sha"], branch=one["head_branch"], repo=one["head_repository"]["full_name"], **named)
 
 
 class GitHub:
-    """The part of the REST API the program reads, and what it was asked to start."""
+    """The part of the REST API the program reads, and what it was asked to start. Each pull request is open on the
+    head of its run, unless `pulls` are given. `unlisted` are the runs that no list has yet."""
 
-    def __init__(self, runs, pulls=(pull(),), swept=at(minutes=30), refused=(), filters=True):
-        self.runs, self.pulls, self.refused, self.filters = runs, pulls, refused, filters
+    def __init__(self, runs, pulls=None, swept=at(minutes=30), refused=(), filters=True, unlisted=()):
+        self.runs, self.refused, self.filters, self.unlisted = runs, refused, filters, set(unlisted)
+        self.pulls = [pull_of(one) for one in runs if one["event"] == "pull_request"] if pulls is None else pulls
         self.sweeps = [{"created_at": at(minutes=1), "conclusion": "failure", "head_branch": "main"}]
         if swept:
             self.sweeps.append({"created_at": swept, "conclusion": "success", "head_branch": "main"})
@@ -114,6 +130,8 @@ class GitHub:
         if "--method" in args:
             return self.post("/".join(path), args)
         query = {name: values[-1] for name, values in parse_qs(url.query).items()}
+        if path[:-1] in (["actions", "runs"], ["pulls"]):
+            return self.jq(args[args.index("--jq") + 1], self.one(*path))
         key, rows = self.rows(path, query)
         size = int(query.get("per_page", 30))
         starts = range(0, max(len(rows[:RESULTS]), 1), size) if "--paginate" in args else [0]
@@ -135,6 +153,20 @@ class GitHub:
         self.started.append(path)
         return ""
 
+    def one(self, *path):
+        """The run, or the pull request, that has this number. GitHub answers 404 for one that is not there."""
+        name, rows = ("number", self.pulls) if path[0] == "pulls" else ("id", self.runs)
+        found = [row for row in rows if row[name] == int(path[-1])]
+        if not found:
+            raise subprocess.CalledProcessError(1, "gh")
+        return self.shown(found[0])
+
+    @staticmethod
+    def shown(row):
+        """What GitHub gives of a run. One that has no conclusion goes on."""
+        kept = {name: value for name, value in row.items() if name not in ("jobs", "before")}
+        return {"status": "completed" if row.get("conclusion") else "in_progress", **kept}
+
     def rows(self, path, query):
         if path == ["actions", "workflows", "job-retry.yml", "runs"]:
             return "workflow_runs", self.search(self.sweeps, query, True)
@@ -144,8 +176,8 @@ class GitHub:
             of_file = [one for one in self.runs if one["path"] == f".github/workflows/{path[2]}"]
             return "workflow_runs", self.search(of_file, query, self.filters)
         if path == ["actions", "runs"]:
-            found = self.search(self.runs, query, self.filters)
-            return "workflow_runs", [{k: v for k, v in one.items() if k not in ("jobs", "before")} for one in found]
+            listed = [one for one in self.runs if one["id"] not in self.unlisted]
+            return "workflow_runs", [self.shown(one) for one in self.search(listed, query, self.filters)]
         if path[:2] == ["actions", "runs"] and path[3:] == ["jobs"]:
             of = next(one for one in self.runs if one["id"] == int(path[2]))
             found = {"latest": [], "all": of.get("before", [])}[query["filter"]] + of["jobs"]
@@ -155,7 +187,7 @@ class GitHub:
             note = next(one["note"] for one in jobs if one["id"] == int(path[1]))
             return None, [{"message": note, "annotation_level": "failure"}] if note else []
         if path[0] == "commits" and path[2:] == ["pulls"]:
-            return None, list(self.pulls)
+            return None, [one for one in self.pulls if path[1] in (one["head"]["sha"], *one.get("under", ()))]
         raise AssertionError(path)
 
     @staticmethod
@@ -318,7 +350,7 @@ class WhatStartsAgain(unittest.TestCase):
                                      ("again\t1\t0\t0\t0\t0\t0\t0\tone_job", "all_failed",
                                       ["actions/runs/1/rerun-failed-jobs"]),
                                      ("job\t0\t0\t0\t1\t1\t1\t1\tstopped", "broken", []),
-                                     ("run\t0\t1\t1\t0\t1", "0", []),
+                                     ("run\t0\t0\t1\t1\t0\t1", "0", []),
                                      ("again\t1\t0\t0\t0\t0\t0\t0\tone_job", None, None)):
             text = path.read_text()
             self.assertEqual(text.count(f"{row}\n"), 1)
@@ -329,7 +361,9 @@ class WhatStartsAgain(unittest.TestCase):
                 proved = type(retry.PROVED)(other_table)
             with self.subTest(row=row, other=other), mock.patch.object(retry, "PROVED", proved):
                 if expected is None:
-                    self.assertRaises(LookupError, swept, GitHub([run(1, [job(11)])]))
+                    api = GitHub([run(1, [job(11)])])
+                    self.assertEqual(swept(api), ["::error title=Job retry::run 1: LookupError"])
+                    self.assertEqual(api.started, [])
                 else:
                     self.started([run(1, [job(11)])], expected)
 
@@ -350,8 +384,8 @@ class WhatStartsAgain(unittest.TestCase):
         for name, one, of in (
             ("draft", {}, pull(draft=True)),
             ("into another branch than main", {}, pull(base={"ref": "stage"})),
-            ("of a fork", fork, pull()),
-            ("of the main of a fork", {**fork, "head_branch": "main"}, pull()),
+            ("of a fork", fork, pull(repo="someone/r")),
+            ("of the main of a fork", {**fork, "head_branch": "main"}, pull(branch="main", repo="someone/r")),
         ):
             with self.subTest(name):
                 self.started([run(1, [job(11)], **one)], ["actions/jobs/11/rerun"], pulls=[of])
@@ -384,7 +418,7 @@ class WhatDoesNot(unittest.TestCase):
     def test_a_run_that_nobody_waits_for(self):
         for name, pulls in (
             ("the pull request is closed", [pull("closed")]),
-            ("the pull request has a newer head", [pull(head=OLDER)]),
+            ("the pull request has a newer head", [pull(head=OLDER, under=[HEAD])]),
             ("no pull request", []),
         ):
             with self.subTest(name):
@@ -428,8 +462,7 @@ class ARunThatANewerOneStandsFor(unittest.TestCase):
     @staticmethod
     def of(number, identity, merge=HEAD, **changed):
         """A gate of this pull request, on this merge of it, or one in which GitHub names none."""
-        path, ref = f"{REPO}/.github/workflows/gate-proof.yml@{merge}", f"refs/pull/{number}/merge"
-        calls = [{"path": path, "sha": merge, "ref": ref}] if number else []
+        calls = called(number, merge) if number else []
         ended = "failure" if identity == 1 else "success"
         return run(identity, [job(10 + identity)],
                    **{"head_branch": "feat/x", "conclusion": ended, "referenced_workflows": calls, **changed})
@@ -596,7 +629,7 @@ class Scale(unittest.TestCase):
                  for n in range(1, 6001)]
         month[0].update(jobs=[job(11)], updated_at=at(minutes=5))
         month[-1].update(jobs=[job(12)], updated_at=at(minutes=5))
-        api = GitHub(month)
+        api = GitHub(month, pulls=[pull(branch="feat/1"), pull(branch="feat/6000")])
         swept(api)
         self.assertEqual(sorted(api.started), ["actions/jobs/11/rerun", "actions/jobs/12/rerun"])
         # Two calls for each half of the period that is read, and a few for a run that is looked into.
@@ -625,7 +658,7 @@ class WhatFails(unittest.TestCase):
         api = GitHub([run(1, [job(11)]), run(2, [job(12)])], refused=["actions/jobs/11/rerun"])
         out = StringIO()
         with mock.patch.object(retry, "gh_api", api), mock.patch.object(retry, "datetime", Clock), \
-                mock.patch.dict("os.environ", {"GH_REPO": REPO}), redirect_stdout(out):
+                mock.patch.dict("os.environ", {"GH_REPO": REPO, "ENDED_RUN": ""}), redirect_stdout(out):
             status = retry.main()
         self.assertEqual(api.started, ["actions/jobs/12/rerun"])
         self.assertEqual(out.getvalue().splitlines(), [
@@ -638,7 +671,7 @@ class WhatFails(unittest.TestCase):
     def test_a_sweep_that_dealt_with_every_run_succeeds(self):
         api = GitHub([run(1, [job(11)])])
         with mock.patch.object(retry, "gh_api", api), mock.patch.object(retry, "datetime", Clock), \
-                mock.patch.dict("os.environ", {"GH_REPO": REPO}), redirect_stdout(StringIO()):
+                mock.patch.dict("os.environ", {"GH_REPO": REPO, "ENDED_RUN": ""}), redirect_stdout(StringIO()):
             self.assertEqual(retry.main(), 0)
 
     def test_a_shape_github_does_not_document_is_an_error_of_that_run(self):

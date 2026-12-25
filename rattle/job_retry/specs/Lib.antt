@@ -39,9 +39,13 @@ is_later_of_it it =
 abbrev pub newer : Newer → Answer
 newer it = cond (is_later_of_it it) Yes No
 
+-- A sweep that succeeded began after its end. That says nothing of the run whose end started this one.
+abbrev pub is_dealt_with : Run → Bool
+is_dealt_with it = both it.swept_before (cond it.woke_this false true)
+
 abbrev pub run : Run → Answer
 run it =
-    cond it.swept_before No
+    cond (is_dealt_with it) No
       (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
 
 -- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
@@ -176,14 +180,16 @@ newer_section = record {
 }
 
 abbrev pub run_cells : Run → List Bool
-run_cells it = [ it.swept_before, it.of_pull_request, it.on_open_pull, it.replaced ]
+run_cells it =
+    [ it.swept_before, it.woke_this, it.of_pull_request, it.on_open_pull, it.replaced ]
 
 abbrev pub run_of : (cells : List Bool) → Run
 run_of cells = record {
   swept_before = get_or cells 0 false;
-  of_pull_request = get_or cells 1 false;
-  on_open_pull = get_or cells 2 false;
-  replaced = get_or cells 3 false;
+  woke_this = get_or cells 1 false;
+  of_pull_request = get_or cells 2 false;
+  on_open_pull = get_or cells 3 false;
+  replaced = get_or cells 4 false;
 }
 
 abbrev pub run_answer : (cells : List Bool) → List ℕ
@@ -192,8 +198,8 @@ run_answer cells = answer_name (run (run_of cells))
 abbrev pub run_section : Section
 run_section = record {
   name = ascii "run\t";
-  title = ascii "swept_before\tof_pull_request\ton_open_pull\treplaced\trun";
-  columns = 4;
+  title = ascii "swept_before\twoke_this\tof_pull_request\ton_open_pull\treplaced\trun";
+  columns = 5;
   answer = run_answer;
 }
 

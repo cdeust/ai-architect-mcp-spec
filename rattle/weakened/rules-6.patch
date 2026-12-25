@@ -23,7 +23,7 @@ Refused: pull_review/src/main.rt
      if it.is_own {
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -138,5 +138,5 @@
+@@ -143,5 +143,5 @@
      ensures { result ≡ specs.again it }
  {
 -    if !it.some_stopped || (it.ended_cancelled && it.some_halted) {

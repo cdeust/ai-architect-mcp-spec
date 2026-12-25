@@ -88,8 +88,10 @@ pub fn newer(it: Newer) -> Answer
 /// Whether the run is looked into.
 #[derive(Clone, Copy)]
 pub struct Run {
-    /// It ended before the last sweep, which saw it.
+    /// It ended before the last sweep that succeeded began.
     swept_before: bool,
+    /// Its end started this sweep. The one before can have been given a list that lacked it.
+    woke_this: bool,
     of_pull_request: bool,
     /// A pull request is open on its head.
     on_open_pull: bool,
@@ -101,7 +103,10 @@ pub struct Run {
 pub fn run(it: Run) -> Answer
     ensures { result ≡ specs.run it }
 {
-    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
+    if it.swept_before && !it.woke_this {
+        return Answer::No;
+    }
+    if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
 }
 
 /// What is asked for the run: one thing, and never two.
@@ -247,7 +252,7 @@ struct RunTable;
 impl Decision for RunTable {
     ghost name = { specs.run_section.name };
     ghost title = { specs.run_section.title };
-    ghost columns = { 4 };
+    ghost columns = { 5 };
     ghost answer = { specs.run_answer };
 
     #[total]
@@ -257,21 +262,22 @@ impl Decision for RunTable {
 
     #[total]
     fn title() -> &'static str {
-        "swept_before\tof_pull_request\ton_open_pull\treplaced\trun"
+        "swept_before\twoke_this\tof_pull_request\ton_open_pull\treplaced\trun"
     }
 
     #[total]
     fn columns() -> usize {
-        4
+        5
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
         answer_name(run(Run {
             swept_before: cells[0],
-            of_pull_request: cells[1],
-            on_open_pull: cells[2],
-            replaced: cells[3],
+            woke_this: cells[1],
+            of_pull_request: cells[2],
+            on_open_pull: cells[3],
+            replaced: cells[4],
         }))
     }
 }

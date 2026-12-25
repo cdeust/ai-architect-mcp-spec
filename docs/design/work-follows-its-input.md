@@ -132,20 +132,31 @@ architect-os runs). It starts at once: it waited already, and a place in the que
 - *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
   failure of the code passes for one. A run that a person or a newer commit cancelled ends `cancelled`
   too, and is left as it is: a job of it was cancelled, and GitHub does not say that it had no machine
-  for that one. Such a job is `halted`, and of a run that ended cancelled with one, nothing starts. A
+  for that one. Such a job is `halted`, and of a run that ended cancelled with one, nothing starts. GitHub
+  says no more of a job that ran past its time limit (run 45162457452 of architect-os: three jobs
+  cancelled after 360 minutes), so a run with one is left as it is too: it is red for that job whatever
+  becomes of the others, and who starts it again starts them all. A
   first attempt copies no job, so one that ended cancelled is not looked into.
 - *Which run.* Those of `main`, and those of the head of an open pull request. Of a pull request, only
   the last run of a workflow that lets a newer one cancel the older (`cancel-in-progress`): one that is
   closed and opened again has a second run at the same head, and the first, started again, would be the
   newer of the two and cancel it. The number of the pull request says which runs are of the same one, for a
-  branch can have one into each base.
+  branch can have one into each base. It says too which pull request has to be open: another branch can be
+  put on the same commit, and have one of its own. Without a number, it is one of the branch of the run.
 - *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times, its limits,
   then the log names the run and says that a person starts a new one.
 - *What wakes it.* The end of every run of a workflow that asks for a macOS machine, and an
   hourly schedule for an end that was lost. Asked for every two hours in architect-os, GitHub
-  gave a schedule every 7.7 hours in the median, so it cannot be the only one.
+  gave a schedule every 7.7 hours in the median, so it cannot be the only one. The run that woke it is read by
+  the number that the event gives, and no sweep before stands for this one: a list of GitHub can lack a run
+  for some seconds after its end (run 51703929510 of ai-architect-mcp-codebase: ended at 02:08:20, in the
+  list at 02:08:25, not yet at 02:08:23). The first version read the lists alone, so a sweep that was given
+  one without that run succeeded, and every later one passed the run over. For the same reason each sweep
+  that waits has its turn (`queue: max`): cancelled by a newer one, it would leave its run to the lists.
 - *What it costs.* A run is looked into once for each attempt, so the history adds nothing but
   the pages of its list.
+- *What it cannot read.* Any error while one run is looked into is named in the log, stops no other run, and
+  ends the sweep red. The next one then reads again all that ended since the last that succeeded.
 
 **No verdict here reads an output of a workflow it calls.** GitHub gives none when the called run
 ends cancelled, and architect-os lost a green Linux verdict to that. `gate-linux` reads the result
@@ -214,7 +225,10 @@ machine or a commit that is no longer the head of an open pull request.
 
 ## What this does not show
 
-- One job at a time beside a failure, and a run that ended in the second of the last sweep, have
-  run against the tests' GitHub only: it serves both events of `job-retry.yml` from `main`.
+- One job at a time beside a failure, a run that ended in the second of the last sweep, and one
+  read by its number before a list has it have run against the tests' GitHub only: it serves both
+  events of `job-retry.yml` from `main`.
+- A run whose end woke nothing, and that the lists of the next sweep lacked as well, is not started
+  again: two faults of GitHub on the same run. It stays red, and a person starts it.
 - The expected time of a lane is an average. The time of a mutant is not known before it runs, so
   the longest lane can last longer, as above.

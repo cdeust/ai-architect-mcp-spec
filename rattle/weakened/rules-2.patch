@@ -44,13 +44,14 @@ Refused: verification_policy/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -102,5 +102,5 @@
+@@ -104,7 +104,4 @@
      ensures { result ≡ specs.run it }
  {
--    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
-+    if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
+-    if it.swept_before && !it.woke_this {
+-        return Answer::No;
+-    }
+     if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
  }
- 
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -63,5 +63,5 @@

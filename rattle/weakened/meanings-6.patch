@@ -32,7 +32,7 @@ Refused: pull_review/proofs/Reviews.antt
  -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -138,5 +138,5 @@
+@@ -143,5 +143,5 @@
      ensures { result ≡ specs.again it }
  {
 -    if !it.some_stopped || (it.ended_cancelled && it.some_halted) {
@@ -41,7 +41,7 @@ Refused: pull_review/proofs/Reviews.antt
      }
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -51,5 +51,5 @@
+@@ -55,5 +55,5 @@
  abbrev pub again : Evidence → Request
  again it =
 -    cond (both it.some_stopped (cond (is_called_off it) false true))

@@ -107,7 +107,12 @@ STEPS = [
     },
     {
         "name": "Start again the jobs that GitHub gave no machine",
-        "env": {"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}"},
+        "env": {
+            "GH_TOKEN": "${{ github.token }}",
+            "GH_REPO": "${{ github.repository }}",
+            "ENDED_RUN": "${{ github.event.workflow_run.id }}",
+            "ENDED_ATTEMPT": "${{ github.event.workflow_run.run_attempt }}",
+        },
         "run": "python3 -I scripts/ci_job_retry.py",
     },
 ]
@@ -129,8 +134,9 @@ def problems(document, all_documents):
     if document["permissions"] != {} or list(document["jobs"]) != ["retry"]:
         found.append("gives a permission to more than its job")
     one = document["jobs"]["retry"]
-    # Of the job, not of the file: a run that skips the job would push out a sweep that waits.
-    if "concurrency" in document or one.get("concurrency") != {"group": "job-retry"}:
+    # Of the job, not of the file: a run that skips the job would take a place. Without `queue: max` a newer sweep
+    # cancels the one that waits, and the run whose end woke that one may be in no list yet.
+    if "concurrency" in document or one.get("concurrency") != {"group": "job-retry", "queue": "max"}:
         found.append("is not one sweep at a time, each to its end")
     reads = dict.fromkeys(("contents", "checks", "pull-requests"), "read")
     if one["permissions"] != {**reads, "actions": "write"}:
@@ -220,6 +226,10 @@ class Wiring(unittest.TestCase):
             ("a pull request", lambda d: triggers(d).update(pull_request_target=None), "starts on another event"),
             ("a sweep cut short", lambda d: d["jobs"]["retry"]["concurrency"].update({"cancel-in-progress": True}),
              "is not one sweep at a time, each to its end"),
+            ("a sweep that a newer one cancels", lambda d: d["jobs"]["retry"]["concurrency"].pop("queue"),
+             "is not one sweep at a time, each to its end"),
+            ("a run that woke it and is not named", lambda d: d["jobs"]["retry"]["steps"][1]["env"].pop("ENDED_RUN"),
+             runs_else),
             ("a group a skipped run takes too", lambda d: d.update(concurrency=d["jobs"]["retry"].pop("concurrency")),
              "is not one sweep at a time, each to its end"),
             ("a permission for all", lambda d: d.update(permissions={"contents": "read"}),

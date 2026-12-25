@@ -60,7 +60,7 @@ Refused: verification_policy/proofs/Judges.antt
    of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -144,5 +144,5 @@
+@@ -149,5 +149,5 @@
          return Request::Person;
      }
 -    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
@@ -69,7 +69,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -53,5 +53,5 @@
+@@ -57,5 +57,5 @@
      cond (both it.some_stopped (cond (is_called_off it) false true))
        (cond (cond it.too_old true it.no_attempt_left) Person
 -        (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))

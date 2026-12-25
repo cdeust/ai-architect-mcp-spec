@@ -34,20 +34,21 @@ Refused: review_hold/proofs/Holds.antt
    of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -102,5 +102,5 @@
-     ensures { result ≡ specs.run it }
- {
--    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
-+    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
+@@ -107,5 +107,5 @@
+         return Answer::No;
+     }
+-    if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
++    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
  }
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -43,5 +43,5 @@
+@@ -46,6 +46,5 @@
+ abbrev pub run : Run → Answer
  run it =
-     cond it.swept_before No
+-    cond (is_dealt_with it) No
 -      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
-+      (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
++    cond (is_dealt_with it) No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
  
  -- Somebody cancelled the run: it ended so, and a job of it was cancelled for no fault of GitHub.
 --- a/merge_hold/src/main.rt
