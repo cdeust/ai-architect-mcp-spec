@@ -11,7 +11,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@prd-gen/core": "workspace:*",
     "@prd-gen/verification": "workspace:*",
     "zod": "^4.6.7"
