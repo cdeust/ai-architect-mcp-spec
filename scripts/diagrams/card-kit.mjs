@@ -47,7 +47,7 @@ function arrow(x1, x2, y, ink) {
 }
 
 /** Pieces one under the other, as one piece. */
-export function stack(pieces) {
+function stack(pieces) {
   return {
     height: pieces.reduce((sum, piece) => sum + piece.height, 0),
     draw(y) {
@@ -73,8 +73,8 @@ export function prose(content, where, { x = IN, room = IN_W, role = "brick-text"
 }
 
 /** A white panel that holds pieces laid at IN + 16. */
-export const PANEL = { x: IN + 16, room: IN_W - 32 };
-export function panel(pieces) {
+const PANEL = { x: IN + 16, room: IN_W - 32 };
+function panel(pieces) {
   const inside = stack([space(11), ...pieces, space(9)]);
   return { height: inside.height, draw: (y) => [box({ x: IN, y, w: IN_W, h: inside.height }, PAPER.white), ...inside.draw(y)] };
 }
@@ -83,7 +83,7 @@ export function panel(pieces) {
 export const listed = (names) => names.map((name, index) => (index < names.length - 1 ? `${name},` : name));
 
 /** Rows of a word and what it means: the words in one column as wide as the widest, the meanings wrapped at its right. */
-export function terms(rows, where, { role = "legend", x = IN, room = IN_W, fill = PAPER.title } = {}) {
+function terms(rows, where, { role = "legend", x = IN, room = IN_W, fill = PAPER.title } = {}) {
   const column = Math.max(...rows.map(([word]) => measure(word, role) ?? 0)) + 16;
   return stack(rows.map(([word, says]) => {
     const meaning = prose(says, where, { x: x + column, room: room - column });

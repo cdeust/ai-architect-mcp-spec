@@ -23,6 +23,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
+import { BANNER } from "./banner-kit.mjs";
 import { HERO_PATH, renderHero, validateHero } from "./hero-view.mjs";
 import { renderPages } from "./doc-block.mjs";
 import { checkDigests } from "./shared-data.mjs";
@@ -107,7 +108,7 @@ export function generate(repo) {
     ...renderPages({ hero, slice, structure, change }, repo),
   ]);
   const defects = [...views].filter(([path]) => path.endsWith(".svg"))
-    .flatMap(([path, svg]) => figureDefects(svg).map((defect) => ({ code: "FIGURE_DEFECT", where: `${path}: ${defect}` })));
+    .flatMap(([path, svg]) => (path === HERO_VIEW_PATH ? figureDefects(svg, BANNER) : figureDefects(svg)).map((defect) => ({ code: "FIGURE_DEFECT", where: `${path}: ${defect}` })));
   return defects.length > 0 ? { errors: defects, views: new Map() } : { errors, views };
 }
 

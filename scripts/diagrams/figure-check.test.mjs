@@ -7,17 +7,20 @@
 import { describe, expect, it } from "vitest";
 import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, HERO_VIEW_PATH, RUN_PATH } from "./spec-diagrams.mjs";
 import { figureDefects } from "./figure-check.mjs";
+import { BANNER } from "./banner-kit.mjs";
 import { LOOK, measure, say } from "./svg-kit.mjs";
 import { REPO } from "./test-support.mjs";
 
 const VIEWS = [HERO_VIEW_PATH, FLOW_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH];
+/** The defects of a committed view or of a copy of it, read where that view is read. */
+const defectsOf = (path, svg) => (path === HERO_VIEW_PATH ? figureDefects(svg, BANNER) : figureDefects(svg));
 const FONT = 'data-type-role="brick-text" font-size="20" fill="#261d17"';
 const figure = (body, width = 720) => `<svg viewBox="0 0 ${width} 400">\n${body}\n</svg>\n`;
 const text = (x, y, said = "xxxxx", more = "") => `<text x="${x}" y="${y}" ${FONT}${more}>${said}</text>`;
 
 describe("the committed views", () => {
   it.each(VIEWS)("%s: no text touches another, meets an edge, is covered, leaves the image or is too small", (path) => {
-    expect(figureDefects(REPO.read(path))).toEqual([]);
+    expect(defectsOf(path, REPO.read(path))).toEqual([]);
   });
 
   it.each(VIEWS)("%s: a copy with one text moved onto another is refused", (path) => {
@@ -25,14 +28,14 @@ describe("the committed views", () => {
     const [first, second] = [...svg.matchAll(/<text x="(\d+)" y="(\d+)" data-type-role="brick-text"[^>]*>([^<]+)</g)];
     const moved = svg.replace(second[0], second[0].replace(`x="${second[1]}" y="${second[2]}"`, `x="${first[1]}" y="${first[2]}"`));
     expect(moved).not.toBe(svg);
-    expect(figureDefects(moved).some((defect) => / touches /.test(defect))).toBe(true);
+    expect(defectsOf(path, moved).some((defect) => / touches /.test(defect))).toBe(true);
   });
 
   it.each(VIEWS)("%s: a copy with a text drawn longer than its card is refused", (path) => {
     const svg = REPO.read(path);
     const [whole, said] = /data-type-role="section-title"[^>]*>([^<]+)</.exec(svg);
     const longer = svg.replace(whole, whole.replace(said, `${said} and much more than its card can hold`));
-    expect(figureDefects(longer).join("\n")).toMatch(/runs on|leaves the image/);
+    expect(defectsOf(path, longer).join("\n")).toMatch(/runs on|leaves the image/);
   });
 });
 
@@ -84,6 +87,13 @@ describe("one fault at a time", () => {
     expect(LOOK.portrait).toMatchObject({ width: 720, phone: 390, floor: 10 });
     expect(figureDefects(figure(label))).toEqual([]);
     expect(figureDefects(figure(label, 742))).toEqual(['"ab" is 10.0 px tall on a phone, 10 px at least']);
+  });
+
+  it("a text too small in the column of a README, for its banner", () => {
+    const small = say(100, 100, "label", "ab", { type: BANNER.type });
+    expect(figureDefects(figure(small, 838), BANNER)).toEqual([]);
+    expect(figureDefects(figure(small, 860), BANNER)).toEqual(['"ab" is 15.6 px tall in the column of a README, 16 px at least']);
+    expect(figureDefects(figure(small, 838))).toEqual(['"ab" is not in the size of its role']);
   });
 
   it("what it cannot read, by name, never skipped", () => {

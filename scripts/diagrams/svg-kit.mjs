@@ -8,8 +8,9 @@
  * the status looks, the families, the type scale (one family, size and weight
  * per role), the advance of each character in each family, the opening of a
  * view and the closed list of elements and attributes an image may hold. The
- * views of this repository are read on a phone, so they take the scale, the
- * opening and the square of its `portrait` part. docs/diagrams/shared-data.sha256
+ * views of the pages of docs/ are read on a phone, so they take the scale, the
+ * opening and the square of its `portrait` part; the banner of the README names
+ * its own scale (banner-kit.mjs). docs/diagrams/shared-data.sha256
  * records its digest, and the generator refuses a file that differs from its
  * record (shared-data.mjs).
  * Nothing here fetches a font: each family is a stack a reader's system holds,
@@ -23,7 +24,7 @@ export const LOOK_PATH = "docs/diagrams/paper-look.json";
 
 export const LOOK = JSON.parse(readFileSync(fileURLToPath(new URL(`../../${LOOK_PATH}`, import.meta.url)), "utf8"));
 export const PAPER = LOOK.colours;
-/** The scale of a view read on a phone; the landscape scale of the file serves the views of the other repositories. */
+/** The scale of a view read on a phone, which a mark takes unless it is given another; the landscape scale of the file serves the views of the other repositories. */
 export const TYPE = LOOK.portrait.type;
 export const FAMILY = LOOK.families;
 
@@ -35,8 +36,8 @@ export function esc(text) {
 }
 
 /** The width of `content` drawn in the role's family, size and weight; undefined when it holds a character the measure lacks. */
-export function measure(content, role) {
-  const { family, size, bold } = TYPE[role];
+export function measure(content, role, type = TYPE) {
+  const { family, size, bold } = type[role];
   const { extra, mono, mono_only: monoOnly } = LOOK.advances;
   let total = 0;
   for (const ch of String(content)) {
@@ -53,8 +54,8 @@ export function measure(content, role) {
 }
 
 /** Refuses, by name, a text its measure cannot hold or wider than its room; gives the text back. */
-export function fit(content, role, room, where) {
-  const width = measure(content, role);
+export function fit(content, role, room, where, type = TYPE) {
+  const width = measure(content, role, type);
   if (width === undefined) throw new Error(`LAYOUT_TEXT_UNMEASURED: ${where}: "${content}" holds a character the ${role} font has no advance for`);
   if (width > room) throw new Error(`LAYOUT_TEXT_OVERFLOW: ${where}: "${content}" needs ${width.toFixed(1)} of ${room}`);
   return content;
@@ -65,14 +66,14 @@ export function fit(content, role, room, where) {
  * list is wrapped between its entries only, so a name never leaves its number.
  * Refuses a word that alone does not fit.
  */
-export function wrap(content, role, room, where = "wrap") {
+export function wrap(content, role, room, where = "wrap", type = TYPE) {
   const lines = [];
   let line = "";
   const words = Array.isArray(content) ? content : String(content).split(/\s+/).filter((each) => each !== "");
   for (const word of words) {
-    fit(word, role, room, where);
+    fit(word, role, room, where, type);
     const candidate = line === "" ? word : `${line} ${word}`;
-    if (measure(candidate, role) <= room) line = candidate;
+    if (measure(candidate, role, type) <= room) line = candidate;
     else {
       lines.push(line);
       line = word;
@@ -88,8 +89,8 @@ export function round(n) {
 }
 
 /** A text in its role: the family is written only where it is not the root's (sans). */
-export function say(x, y, role, content, { fill = PAPER.title, anchor = null } = {}) {
-  const { family, size, bold } = TYPE[role];
+export function say(x, y, role, content, { fill = PAPER.title, anchor = null, type = TYPE } = {}) {
+  const { family, size, bold } = type[role];
   const attributes = [
     `x="${round(x)}"`,
     `y="${round(y)}"`,
@@ -125,16 +126,16 @@ export function badge(word, x, y) {
 }
 
 /** The typography comment a reader of the image (and its checks) reads first: the families and the scale. */
-function typography() {
+function typography(type) {
   const families = ["serif", "mono"].map((family) => `family ${family} = ${FAMILY[family]}`);
-  const roles = Object.entries(TYPE).map(([role, t]) => `${role} = ${t.size}${t.family === "sans" ? "" : ` ${t.family}`}`);
+  const roles = Object.entries(type).map(([role, t]) => `${role} = ${t.size}${t.family === "sans" ? "" : ` ${t.family}`}`);
   return ["<!--", "Typography (SVG units)", `family = ${FAMILY.sans}`, ...families, ...roles, "-->"].join("\n");
 }
 
-export function svgDocument({ width, height, title, desc, from, body }) {
+export function svgDocument({ width, height, title, desc, from, body, type = TYPE }) {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-labelledby="t d" font-family="${FAMILY.sans}">`,
-    typography(),
+    typography(type),
     `<!-- Generated by scripts/diagrams/spec-diagrams.mjs from ${from}, in the look of docs/diagrams/paper-look.json. Do not edit: run \`pnpm diagrams\`. -->`,
     `<title id="t">${esc(title)}</title>`,
     `<desc id="d">${esc(desc)}</desc>`,

@@ -2,7 +2,8 @@
  * figure-check.mjs — what a reader sees go wrong in a view, read from the
  * geometry the SVG holds and the measure of its fonts, with no browser: two
  * texts that touch, an edge that runs on a text, a shape drawn over a text, a
- * text that leaves the image, and a text too small on a phone. It follows
+ * text that leaves the image, and a text too small where it is read: on a
+ * phone, or in the column of a README for its banner. It follows
  * architect-os's features/support/figure-check.ts (journal 409).
  *
  * It reads the elements and attributes READ names, their numbers written
@@ -14,7 +15,8 @@
 
 import { LOOK, TYPE, measure } from "./svg-kit.mjs";
 
-const { phone: PHONE, floor: FLOOR } = LOOK.portrait;
+/** How a view is read unless it says otherwise: its scale, the pixels it is shown on, and the smallest text it may hold there. */
+const PHONE = { type: TYPE, screen: LOOK.portrait.phone, floor: LOOK.portrait.floor, on: "on a phone" };
 // source: architect-os features/support/figure-check.ts, the capital and the
 // descender of the fonts of the three stacks, and the least distance between
 // two marks a reader tells apart.
@@ -81,13 +83,13 @@ function outline(tag, read) {
 const notNumber = (read, keys) => keys.find((key) => !NUMBER.test(read[key] ?? ""));
 
 /** A text as the box it fills, or why it cannot be read. */
-function readText(read, said, at) {
+function readText(read, said, at, type) {
   const role = read["data-type-role"];
-  const width = role in TYPE ? measure(said, role) : undefined;
+  const width = role in type ? measure(said, role, type) : undefined;
   if (width === undefined) return `"${said}" cannot be measured`;
   const missing = notNumber(read, ["x", "y"]);
   if (missing) return `"${said}" has no plain number for "${missing}"`;
-  const { size } = TYPE[role];
+  const { size } = type[role];
   if (read["font-size"] !== String(size)) return `"${said}" is not in the size of its role`;
   const share = SHARE[read["text-anchor"] ?? "start"];
   if (share === undefined) return `"${said}" is anchored in a way this check does not read`;
@@ -106,7 +108,7 @@ function readShape(tag, read, at) {
 }
 
 /** The texts and shapes of a figure, in the order they are drawn, and what could not be read. */
-function readFigure(svg) {
+function readFigure(svg, type) {
   const found = { texts: [], shapes: [], defects: [] };
   let end = 0;
   for (const match of svg.matchAll(TOKEN)) {
@@ -119,7 +121,7 @@ function readFigure(svg) {
     else if (unread) found.defects.push(`a ${tag} holds "${unread}", which this check does not read`);
     else if (tag === "text" || tag in PLACE) {
       const said = content.replace(/&(?:lt|gt|quot|#39|amp);/g, (entity) => NAMED[entity]);
-      const mark = tag === "text" ? readText(read, said, match.index) : readShape(tag, read, match.index);
+      const mark = tag === "text" ? readText(read, said, match.index, type) : readShape(tag, read, match.index);
       if (typeof mark === "string") found.defects.push(mark);
       else (tag === "text" ? found.texts : found.shapes).push(mark);
     }
@@ -128,12 +130,12 @@ function readFigure(svg) {
   return found;
 }
 
-function textDefects(text, others, shapes, image) {
+function textDefects(text, others, shapes, image, { screen, floor, on }) {
   const where = `"${text.said}"`;
   const out = others.filter((other) => touch(text, other, GAP)).map((other) => `${where} touches "${other.said}"`);
   if (text.x1 < GAP || text.y1 < GAP || text.x2 > image.width - GAP || text.y2 > image.height - GAP) out.push(`${where} leaves the image`);
-  const seen = (text.size * PHONE) / image.width;
-  if (seen < FLOOR) out.push(`${where} is ${seen.toFixed(1)} px tall on a phone, ${FLOOR} px at least`);
+  const seen = (text.size * screen) / image.width;
+  if (seen < floor) out.push(`${where} is ${seen.toFixed(1)} px tall ${on}, ${floor} px at least`);
   for (const shape of shapes) {
     const room = shape.half + GAP;
     const near = { x1: text.x1 - room, y1: text.y1 - room, x2: text.x2 + room, y2: text.y2 + room };
@@ -143,11 +145,11 @@ function textDefects(text, others, shapes, image) {
   return out;
 }
 
-/** Every defect of the figure `svg`; an empty list when a reader sees none of them. */
-export function figureDefects(svg) {
+/** Every defect of the figure `svg`, read as `reading` says; an empty list when a reader sees none of them. */
+export function figureDefects(svg, reading = PHONE) {
   const view = /^<svg [^>]*viewBox="0 0 (\d+) (\d+)"/.exec(svg);
   if (view === null) return ["the figure has no viewBox from 0 0"];
   const image = { width: Number(view[1]), height: Number(view[2]) };
-  const { texts, shapes, defects } = readFigure(svg);
-  return [...defects, ...texts.flatMap((text, i) => textDefects(text, texts.slice(i + 1), shapes, image))];
+  const { texts, shapes, defects } = readFigure(svg, reading.type);
+  return [...defects, ...texts.flatMap((text, i) => textDefects(text, texts.slice(i + 1), shapes, image, reading))];
 }
