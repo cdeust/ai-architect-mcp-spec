@@ -87,10 +87,10 @@ var require_code = __commonJS({
       }
       get names() {
         var _a3;
-        return (_a3 = this._names) !== null && _a3 !== void 0 ? _a3 : this._names = this._items.reduce((names, c) => {
+        return (_a3 = this._names) !== null && _a3 !== void 0 ? _a3 : this._names = this._items.reduce((names2, c) => {
           if (c instanceof Name)
-            names[c.str] = (names[c.str] || 0) + 1;
-          return names;
+            names2[c.str] = (names2[c.str] || 0) + 1;
+          return names2;
         }, {});
       }
     };
@@ -416,11 +416,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants2) {
-        if (!names[this.name.str])
+      optimizeNames(names2, constants2) {
+        if (!names2[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants2);
+          this.rhs = optimizeExpr(this.rhs, names2, constants2);
         return this;
       }
       get names() {
@@ -437,15 +437,15 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants2) {
-        if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
+      optimizeNames(names2, constants2) {
+        if (this.lhs instanceof code_1.Name && !names2[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants2);
+        this.rhs = optimizeExpr(this.rhs, names2, constants2);
         return this;
       }
       get names() {
-        const names = this.lhs instanceof code_1.Name ? {} : { ...this.lhs.names };
-        return addExprNames(names, this.rhs);
+        const names2 = this.lhs instanceof code_1.Name ? {} : { ...this.lhs.names };
+        return addExprNames(names2, this.rhs);
       }
     };
     var AssignOp = class extends Assign {
@@ -501,8 +501,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants2) {
-        this.code = optimizeExpr(this.code, names, constants2);
+      optimizeNames(names2, constants2) {
+        this.code = optimizeExpr(this.code, names2, constants2);
         return this;
       }
       get names() {
@@ -531,20 +531,20 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names2, constants2) {
         const { nodes } = this;
         let i2 = nodes.length;
         while (i2--) {
           const n = nodes[i2];
-          if (n.optimizeNames(names, constants2))
+          if (n.optimizeNames(names2, constants2))
             continue;
-          subtractNames(names, n.names);
+          subtractNames(names2, n.names);
           nodes.splice(i2, 1);
         }
         return nodes.length > 0 ? this : void 0;
       }
       get names() {
-        return this.nodes.reduce((names, n) => addNames(names, n.names), {});
+        return this.nodes.reduce((names2, n) => addNames(names2, n.names), {});
       }
     };
     var BlockNode2 = class extends ParentNode {
@@ -589,20 +589,20 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names2, constants2) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
-        if (!(super.optimizeNames(names, constants2) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names2, constants2);
+        if (!(super.optimizeNames(names2, constants2) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants2);
+        this.condition = optimizeExpr(this.condition, names2, constants2);
         return this;
       }
       get names() {
-        const names = super.names;
-        addExprNames(names, this.condition);
+        const names2 = super.names;
+        addExprNames(names2, this.condition);
         if (this.else)
-          addNames(names, this.else.names);
-        return names;
+          addNames(names2, this.else.names);
+        return names2;
       }
     };
     If.kind = "if";
@@ -617,10 +617,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants2) {
-        if (!super.optimizeNames(names, constants2))
+      optimizeNames(names2, constants2) {
+        if (!super.optimizeNames(names2, constants2))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants2);
+        this.iteration = optimizeExpr(this.iteration, names2, constants2);
         return this;
       }
       get names() {
@@ -641,8 +641,8 @@ var require_codegen = __commonJS({
         return `for(${varKind} ${name325}=${from}; ${name325}<${to2}; ${name325}++)` + super.render(opts);
       }
       get names() {
-        const names = addExprNames(super.names, this.from);
-        return addExprNames(names, this.to);
+        const names2 = addExprNames(super.names, this.from);
+        return addExprNames(names2, this.to);
       }
     };
     var ForIter = class extends For {
@@ -656,10 +656,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants2) {
-        if (!super.optimizeNames(names, constants2))
+      optimizeNames(names2, constants2) {
+        if (!super.optimizeNames(names2, constants2))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants2);
+        this.iterable = optimizeExpr(this.iterable, names2, constants2);
         return this;
       }
       get names() {
@@ -701,20 +701,20 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants2) {
+      optimizeNames(names2, constants2) {
         var _a3, _b;
-        super.optimizeNames(names, constants2);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants2);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants2);
+        super.optimizeNames(names2, constants2);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names2, constants2);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names2, constants2);
         return this;
       }
       get names() {
-        const names = super.names;
+        const names2 = super.names;
         if (this.catch)
-          addNames(names, this.catch.names);
+          addNames(names2, this.catch.names);
         if (this.finally)
-          addNames(names, this.finally.names);
-        return names;
+          addNames(names2, this.finally.names);
+        return names2;
       }
     };
     var Catch = class extends BlockNode2 {
@@ -998,15 +998,15 @@ var require_codegen = __commonJS({
       }
     };
     exports.CodeGen = CodeGen;
-    function addNames(names, from) {
+    function addNames(names2, from) {
       for (const n in from)
-        names[n] = (names[n] || 0) + (from[n] || 0);
-      return names;
+        names2[n] = (names2[n] || 0) + (from[n] || 0);
+      return names2;
     }
-    function addExprNames(names, from) {
-      return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
+    function addExprNames(names2, from) {
+      return from instanceof code_1._CodeOrName ? addNames(names2, from.names) : names2;
     }
-    function optimizeExpr(expr, names, constants2) {
+    function optimizeExpr(expr, names2, constants2) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1022,18 +1022,18 @@ var require_codegen = __commonJS({
       }, []));
       function replaceName(n) {
         const c = constants2[n.str];
-        if (c === void 0 || names[n.str] !== 1)
+        if (c === void 0 || names2[n.str] !== 1)
           return n;
-        delete names[n.str];
+        delete names2[n.str];
         return c;
       }
       function canOptimize(e3) {
-        return e3 instanceof code_1._Code && e3._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
+        return e3 instanceof code_1._Code && e3._items.some((c) => c instanceof code_1.Name && names2[c.str] === 1 && constants2[c.str] !== void 0);
       }
     }
-    function subtractNames(names, from) {
+    function subtractNames(names2, from) {
       for (const n in from)
-        names[n] = (names[n] || 0) - (from[n] || 0);
+        names2[n] = (names2[n] || 0) - (from[n] || 0);
     }
     function not2(x) {
       return typeof x == "boolean" || typeof x == "number" || x === null ? !x : (0, code_1._)`!${par(x)}`;
@@ -1231,7 +1231,7 @@ var require_names = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
-    var names = {
+    var names2 = {
       // validation function arguments
       data: new codegen_1.Name("data"),
       // data passed to validation function
@@ -1260,7 +1260,7 @@ var require_names = __commonJS({
       jsonLen: new codegen_1.Name("jsonLen"),
       jsonPart: new codegen_1.Name("jsonPart")
     };
-    exports.default = names;
+    exports.default = names2;
   }
 });
 
@@ -29954,12 +29954,12 @@ function rewriteKeyNames(ctx) {
   const rewrites = /* @__PURE__ */ new Map();
   for (const record2 of pendingRecords.get(ctx) ?? []) {
     const seen2 = ctx.seen.get(record2);
-    const names = (seen2?.def ?? seen2?.schema)?.propertyNames;
-    if (!names || names === true || rewrites.has(names))
+    const names2 = (seen2?.def ?? seen2?.schema)?.propertyNames;
+    if (!names2 || names2 === true || rewrites.has(names2))
       continue;
-    const rewritten = stringifyKeyNames(bySchema, names, /* @__PURE__ */ new Set());
-    if (rewritten !== names)
-      rewrites.set(names, rewritten);
+    const rewritten = stringifyKeyNames(bySchema, names2, /* @__PURE__ */ new Set());
+    if (rewritten !== names2)
+      rewrites.set(names2, rewritten);
   }
   if (!rewrites.size)
     return;
@@ -39874,6 +39874,129 @@ var SubagentResponseSchema = external_exports.object({
   duration_ms: external_exports.number().int().nonnegative().optional()
 });
 
+// packages/core/dist/domain/data-model-statements.js
+var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
+var NAME = String.raw`${NAME_PART}(?:\s*\.\s*${NAME_PART})*`;
+var MODIFIERS = String.raw`(?:(?:OR\s+REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED)\s+)*`;
+var IF_NEW = String.raw`(?:IF\s+NOT\s+EXISTS\s+)?`;
+var QUERY = String.raw`\s+AS\s*(?:\(|(?:SELECT|WITH|VALUES|TABLE)\b)`;
+var KINDS = [
+  String.raw`TABLE\s+${IF_NEW}(?<table>${NAME})(?:\s*\(|${QUERY}|\s+PARTITION\s+OF\s|\s+OF\s+${NAME}\s*[(;]|\s+LIKE\s+${NAME}\s*;|\s+USING\s+${NAME}\s*\()`,
+  String.raw`(?:TYPE|ENUM)\s+(?<type>${NAME})(?:\s*[(;]|\s+AS\s*(?:\(|(?:ENUM|RANGE)\b))`,
+  String.raw`INDEX\s+(?:CONCURRENTLY\s+)?${IF_NEW}(?:(?<index>${NAME})\s*\(|(?:(?<named>${NAME})\s+)?ON\s+(?:ONLY\s+)?(?<on>${NAME})\s*(?:USING\s+${NAME}\s*)?\()`,
+  String.raw`VIEW\s+${IF_NEW}(?<view>${NAME})(?:\s*\(|\s+WITH\s*\(|${QUERY})`
+];
+var NAME_PART_RE = new RegExp(NAME_PART, "gu");
+var DECLARATION_RE = new RegExp(String.raw`CREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
+var END_OR_HIDDEN_RE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"|;/g;
+function statementEnd(content, from) {
+  END_OR_HIDDEN_RE.lastIndex = from;
+  for (let found = END_OR_HIDDEN_RE.exec(content); found; found = END_OR_HIDDEN_RE.exec(content)) {
+    if (found[0] === ";")
+      return END_OR_HIDDEN_RE.lastIndex;
+  }
+  return void 0;
+}
+function startsStatement(content, index2) {
+  let before = index2 - 1;
+  while (/[^\S\n]/.test(content[before] ?? ""))
+    before -= 1;
+  return !/[\p{L}\p{N}_,'"‘“«]/u.test(content[before] ?? "");
+}
+var nameParts = (written) => Array.from(written.matchAll(NAME_PART_RE), ([part]) => part.replace(/["\x60[\]]/g, ""));
+function* headers(content) {
+  for (const { 0: header, index: start, groups } of content.matchAll(DECLARATION_RE)) {
+    if (!startsStatement(content, start))
+      continue;
+    const { table: table2, type, view, index: index2, named, on } = groups;
+    const kind = table2 ? "table" : type ? "type" : view ? "view" : "index";
+    yield { kind, parts: nameParts(table2 ?? type ?? view ?? index2 ?? named ?? on), start, headerEnd: start + header.length };
+  }
+}
+function* dataModelStatements(content) {
+  let from = 0;
+  let counter = 0;
+  for (const { parts, start, headerEnd } of headers(content)) {
+    if (start < from)
+      continue;
+    const end = statementEnd(content, headerEnd - 1);
+    if (end === void 0)
+      return;
+    from = end;
+    counter += 1;
+    const name325 = parts.join(".");
+    const id = `DDL-${counter.toString().padStart(2, "0")}-${name325.toUpperCase().replace(/[^\p{L}\p{N}_]+/gu, "_")}`;
+    yield { id, name: name325, start, end: from };
+  }
+}
+function schemaDeclarations(content) {
+  const all = Array.from(headers(content));
+  return all.map(({ kind, parts, start, headerEnd }, at) => {
+    const text4 = content.slice(start, all[at + 1]?.start);
+    return { kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: text4.slice(0, statementEnd(text4, headerEnd - start - 1)) };
+  });
+}
+var statementWords = (text4) => text4.replace(END_OR_HIDDEN_RE, (found) => found === ";" ? ";" : " ");
+var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+ADD\b`, "giu");
+var REFERENCE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}_$])REFERENCES\s+(${NAME})|${END_OR_HIDDEN_RE.source}`, "giu");
+function foreignKeyTables(content) {
+  const altered = Array.from(content.matchAll(ALTERATION_RE), ({ 0: header, index: index2 }) => content.slice(index2, startsStatement(content, index2) ? statementEnd(content, index2 + header.length) : index2));
+  const declared2 = schemaDeclarations(content).flatMap(({ kind, text: text4 }) => kind === "table" ? [text4] : []);
+  return [...declared2, ...altered].flatMap((text4) => Array.from(text4.matchAll(REFERENCE_RE), ([, written]) => written)).flatMap((written) => {
+    const parts = nameParts(written ?? "");
+    return parts.length === 0 ? [] : [{ name: parts.join("."), ownName: parts.at(-1) }];
+  });
+}
+
+// packages/core/dist/domain/security-terms.js
+var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
+var words = (...forms) => forms.flatMap((form) => [form, form[0].toUpperCase() + form.slice(1), form.toUpperCase()]);
+var term = (keyword, forms) => ({ keyword, re: new RegExp(`${EDGE}(?:${forms.join("|")})${EDGE}`, "u") });
+var SECURITY_TERMS = [
+  term("authentication", words("authentications?", "reauthentications?", "preauthentications?")),
+  term("authorization", words("authorizations?", "reauthorizations?", "preauthorizations?")),
+  term("encryption", words("encryptions?", "reencryptions?")),
+  term("secrets", words("secrets", "secretsmanager")),
+  term("PII", [...words("piis?"), "PIIs"]),
+  term("OAuth", [...words("oauth", "xoauth"), "OAuth"]),
+  term("JWT", [...words("jwts?"), "JWTs"]),
+  term("TLS", [...words("tlsv?", "mtlsv?", "dtlsv?"), "D?TLSv"]),
+  term("AES", words("aes")),
+  term("SHA", [...words("shas?", "shasum", "hmacsha"), "SHAs"]),
+  term("hash", words("hash(?:es|ed|ing|ers?|age|\xE9e?s?)?", "rehash(?:es|ed|ing)?", "unhashed")),
+  term("token", words("tokens?", "tokeni[sz](?:e[ds]?|ers?|ing|ation)", "detokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
+  term("session", words("sessions?", "sessionless", "sessionid", "jsessionid"))
+];
+function securityMentions(content) {
+  return SECURITY_TERMS.flatMap(({ keyword, re: re2 }) => {
+    const match = re2.exec(content);
+    return match ? [{ keyword, index: match.index }] : [];
+  }).map(({ keyword, index: index2 }, at) => ({ id: `SEC-${(at + 1).toString().padStart(2, "0")}-${keyword.toUpperCase()}`, keyword, index: index2 }));
+}
+var BY_NAME = new Map(SECURITY_TERMS.map(({ keyword, re: re2 }) => [keyword.toLowerCase(), new RegExp(re2.source, "gu")]));
+var securityTerm = (name325) => BY_NAME.get(name325);
+
+// packages/core/dist/utils/fences.js
+var FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)$/;
+function opensBlock(fence2) {
+  return fence2[1][0] !== "`" || !fence2[2].includes("`");
+}
+function fenceReader() {
+  let open2 = null;
+  return (line) => {
+    const fence2 = FENCE_LINE.exec(line);
+    if (open2 === null) {
+      if (!fence2 || !opensBlock(fence2))
+        return "outside";
+      open2 = fence2[1];
+      return "opens";
+    }
+    if (fence2 && fence2[1][0] === open2[0] && fence2[1].length >= open2.length && fence2[2].trim() === "")
+      open2 = null;
+    return "inside";
+  };
+}
+
 // packages/core/dist/utils/json-extract.js
 function extractJsonObject(text4) {
   const stripped = stripFences(text4);
@@ -41592,9 +41715,9 @@ var VerificationPlanSnapshotSchema = external_exports.object({
   sampled: external_exports.boolean().default(false),
   /**
    * The batch was split so that each of its actions fits one model action
-   * (self-check-dispatch.ts judgeIndex). Absent for a run without a
-   * planning request, and for a batch an earlier version dispatched: one
-   * invocation then carries every claim of a judge and a model.
+   * (self-check-dispatch.ts judgeIndex). Absent for a batch an earlier
+   * version dispatched whole: one invocation then carries every claim of
+   * a judge and a model.
    */
   fitted: external_exports.literal(true).optional(),
   /**
@@ -41913,8 +42036,8 @@ function symbolLine({ name: name325, qualified_name, file_path, community_id }) 
   const community = community_id !== void 0 ? ` (community ${community_id})` : "";
   return `  - ${name325 ?? qualified_name ?? "(unnamed)"}${file2}${community}`;
 }
-function namesLine(kind, names, most) {
-  return names?.length ? [`Impacted ${kind} (${names.length}): ${names.slice(0, most).join(", ")}`] : [];
+function namesLine(kind, names2, most) {
+  return names2?.length ? [`Impacted ${kind} (${names2.length}): ${names2.slice(0, most).join(", ")}`] : [];
 }
 
 // packages/meta-prompting/dist/section-prompts.js
@@ -43572,115 +43695,73 @@ function parseClaimDefinition(line, boundary) {
   return { id: prefix[1].toUpperCase(), text: text4, table: table2 };
 }
 
-// packages/verification/dist/data-model-statements.js
-var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
-var NAME = String.raw`${NAME_PART}(?:\s*\.\s*${NAME_PART})*`;
-var MODIFIERS = String.raw`(?:(?:OR\s+REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED)\s+)*`;
-var IF_NEW = String.raw`(?:IF\s+NOT\s+EXISTS\s+)?`;
-var QUERY = String.raw`\s+AS\s*(?:\(|(?:SELECT|WITH|VALUES|TABLE)\b)`;
-var KINDS = [
-  String.raw`TABLE\s+${IF_NEW}(?<table>${NAME})(?:\s*\(|${QUERY}|\s+PARTITION\s+OF\s|\s+OF\s+${NAME}\s*[(;]|\s+LIKE\s+${NAME}\s*;|\s+USING\s+${NAME}\s*\()`,
-  String.raw`(?:TYPE|ENUM)\s+(?<type>${NAME})(?:\s*[(;]|\s+AS\s*(?:\(|(?:ENUM|RANGE)\b))`,
-  String.raw`INDEX\s+(?:CONCURRENTLY\s+)?${IF_NEW}(?:(?<index>${NAME})\s*\(|(?:(?<named>${NAME})\s+)?ON\s+(?:ONLY\s+)?(?<on>${NAME})\s*(?:USING\s+${NAME}\s*)?\()`,
-  String.raw`VIEW\s+${IF_NEW}(?<view>${NAME})(?:\s*\(|\s+WITH\s*\(|${QUERY})`
-];
-var NAME_PART_RE = new RegExp(NAME_PART, "gu");
-var DECLARATION_RE = new RegExp(String.raw`CREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
-function startsStatement(content, index2) {
-  let before = index2 - 1;
-  while (/[^\S\n]/.test(content[before] ?? ""))
-    before -= 1;
-  return !/[\p{L}\p{N}_,'"‘“«]/u.test(content[before] ?? "");
+// packages/verification/dist/claim-evidence.js
+var HEADING_LEVEL_RE = /^ {0,3}(#{1,6})\s/;
+function headingLevels(lines) {
+  const place = fenceReader();
+  return lines.map((line) => place(line) === "outside" ? HEADING_LEVEL_RE.exec(line)?.[1].length ?? 0 : 0);
 }
-function declaredName({ table: table2, type, index: index2, named, on, view }) {
-  const written = table2 ?? type ?? index2 ?? named ?? on ?? view;
-  return Array.from(written.matchAll(NAME_PART_RE), ([part]) => part.replace(/["\x60[\]]/g, "")).join(".");
+function sectionEvidence(lines) {
+  const levels = headingLevels(lines);
+  let heading2 = 0;
+  const headings = levels.map((level, index2) => level === 0 ? heading2 : heading2 = index2);
+  const texts = /* @__PURE__ */ new Map();
+  return (index2) => {
+    const start = headings[index2];
+    const known = texts.get(start);
+    if (known !== void 0)
+      return known;
+    const level = levels[start];
+    let end = index2 + 1;
+    while (end < lines.length && (levels[end] === 0 || levels[end] > level))
+      end += 1;
+    const text4 = lines.slice(start, end).join("\n");
+    texts.set(start, text4);
+    return text4;
+  };
 }
-function* dataModelStatements(content) {
-  let from = 0;
-  let counter = 0;
-  for (const { 0: header, index: start, groups } of content.matchAll(DECLARATION_RE)) {
-    if (start < from || !startsStatement(content, start))
-      continue;
-    const semicolon = content.indexOf(";", start + header.length - 1);
-    if (semicolon === -1)
-      return;
-    from = semicolon + 1;
-    counter += 1;
-    const name325 = declaredName(groups);
-    const id = `DDL-${counter.toString().padStart(2, "0")}-${name325.toUpperCase().replace(/[^\p{L}\p{N}_]+/gu, "_")}`;
-    yield { id, name: name325, start, end: from };
-  }
+function itemEvidence(lines, starts) {
+  const items = new Set(starts);
+  const levels = headingLevels(lines);
+  const stops = (index2) => items.has(index2) || levels[index2] !== 0;
+  return (start) => {
+    let before = start - 1;
+    while (before >= 0 && !stops(before))
+      before -= 1;
+    let end = start + 1;
+    while (end < lines.length && !stops(end))
+      end += 1;
+    return lines.slice(items.has(before) ? start : before + 1, end).join("\n");
+  };
 }
-
-// packages/verification/dist/security-terms.js
-var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
-var words = (...forms) => forms.flatMap((form) => [form, form[0].toUpperCase() + form.slice(1), form.toUpperCase()]);
-var term = (keyword, forms) => ({ keyword, re: new RegExp(`${EDGE}(?:${forms.join("|")})${EDGE}`, "u") });
-var SECURITY_TERMS = [
-  term("authentication", words("authentications?", "reauthentications?", "preauthentications?")),
-  term("authorization", words("authorizations?", "reauthorizations?", "preauthorizations?")),
-  term("encryption", words("encryptions?", "reencryptions?")),
-  term("secrets", words("secrets", "secretsmanager")),
-  term("PII", [...words("piis?"), "PIIs"]),
-  term("OAuth", [...words("oauth", "xoauth"), "OAuth"]),
-  term("JWT", [...words("jwts?"), "JWTs"]),
-  term("TLS", [...words("tlsv?", "mtlsv?", "dtlsv?"), "D?TLSv"]),
-  term("AES", words("aes")),
-  term("SHA", [...words("shas?", "shasum", "hmacsha"), "SHAs"]),
-  term("hash", words("hash(?:es|ed|ing|ers?|age|\xE9e?s?)?", "rehash(?:es|ed|ing)?", "unhashed")),
-  term("token", words("tokens?", "tokeni[sz](?:e[ds]?|ers?|ing|ation)", "detokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
-  term("session", words("sessions?", "sessionless", "sessionid", "jsessionid"))
-];
-function securityMentions(content) {
-  return SECURITY_TERMS.flatMap(({ keyword, re: re2 }) => {
-    const match = re2.exec(content);
-    return match ? [{ keyword, index: match.index }] : [];
-  }).map(({ keyword, index: index2 }, at) => ({ id: `SEC-${(at + 1).toString().padStart(2, "0")}-${keyword.toUpperCase()}`, keyword, index: index2 }));
+function lineLocator(content) {
+  const breaks = Array.from(content.matchAll(/\n/g), ({ index: index2 }) => index2);
+  return (offset) => {
+    let low = 0;
+    let high = breaks.length;
+    while (low < high) {
+      const middle = low + high >> 1;
+      if (breaks[middle] < offset)
+        low = middle + 1;
+      else
+        high = middle;
+    }
+    return low;
+  };
 }
 
 // packages/verification/dist/claim-extractor.js
 var HEADING_RE = /^\s{0,3}#{1,6}\s/;
-function snippet(content, line, before = 2, after = 2, boundaryRe) {
-  const lines = content.split(/\r?\n/);
-  const idx = lines.findIndex((l) => l.trim() === line.trim());
-  return idx === -1 ? line : snippetAt(lines, idx, before, after, boundaryRe);
-}
-function snippetAt(lines, idx, before, after, boundaryRe) {
-  const isBoundary = (l) => {
-    if (HEADING_RE.test(l))
-      return true;
-    if (boundaryRe === void 0)
-      return false;
-    boundaryRe.lastIndex = 0;
-    return boundaryRe.test(l);
-  };
-  let start = Math.max(0, idx - before);
-  for (let i2 = idx - 1; i2 >= start; i2--) {
-    if (isBoundary(lines[i2])) {
-      start = i2 + 1;
-      break;
-    }
-  }
-  let end = Math.min(lines.length, idx + after + 1);
-  for (let i2 = idx + 1; i2 < end; i2++) {
-    if (isBoundary(lines[i2])) {
-      end = i2;
-      break;
-    }
-  }
-  return lines.slice(start, end).join("\n");
-}
-function* matchAllLines(re2, content) {
-  for (const line of content.split(/\r?\n/)) {
-    const m = line.match(re2);
-    if (m)
-      yield m;
-  }
+var linesOf = (content) => content.split(/\r?\n/);
+function evidenceAt(content) {
+  const line = lineLocator(content);
+  const section = sectionEvidence(linesOf(content));
+  return (offset) => section(line(offset));
 }
 function definitionClaims({ content, section_type }, boundary, claim_type, label) {
   const claims = [];
-  const lines = content.split(/\r?\n/);
+  const lines = linesOf(content);
+  const evidence2 = itemEvidence(lines, lines.flatMap((line, index2) => boundary.test(line) ? [index2] : []));
   for (const [index2, line] of lines.entries()) {
     const definition = parseClaimDefinition(line, boundary);
     if (!definition)
@@ -43689,7 +43770,7 @@ function definitionClaims({ content, section_type }, boundary, claim_type, label
       claim_id: definition.id,
       claim_type,
       text: label + ": " + definition.text,
-      evidence: snippetAt(lines, index2, 2, 2, boundary),
+      evidence: evidence2(index2),
       source_section: section_type
     });
   }
@@ -43705,6 +43786,7 @@ var NFR_PATTERNS = [
 ];
 var extractPerformance = ({ content, section_type }) => {
   const claims = [];
+  const evidence2 = evidenceAt(content);
   for (const { re: re2, subtype } of NFR_PATTERNS) {
     let counter = 0;
     for (const m of content.matchAll(re2)) {
@@ -43713,7 +43795,7 @@ var extractPerformance = ({ content, section_type }) => {
         claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
         claim_type: "performance",
         text: `Performance target: ${m[0]}`,
-        evidence: snippet(content, m[0], 1, 1),
+        evidence: evidence2(m.index),
         source_section: section_type
       });
     }
@@ -43732,14 +43814,15 @@ var ARCH_PATTERNS = [
 ];
 var extractArchitecture = ({ content, section_type }) => {
   const claims = [];
+  const evidence2 = evidenceAt(content);
   for (const { re: re2, label } of ARCH_PATTERNS) {
-    if (re2.test(content)) {
-      const m = content.match(re2);
+    const m = re2.exec(content);
+    if (m) {
       claims.push({
         claim_id: `ARCH-${label.toUpperCase()}`,
         claim_type: "architecture",
         text: `Architecture pattern claim: ${label}`,
-        evidence: snippet(content, m[0], 3, 3),
+        evidence: evidence2(m.index),
         source_section: section_type
       });
     }
@@ -43747,28 +43830,15 @@ var extractArchitecture = ({ content, section_type }) => {
   return claims;
 };
 var extractSecurity = ({ content, section_type }) => {
-  const lines = content.split(/\r?\n/);
+  const evidence2 = evidenceAt(content);
   return securityMentions(content).map(({ id, keyword, index: index2 }) => ({
     claim_id: id,
     claim_type: "security",
     text: `Security claim involving ${keyword}`,
-    evidence: paragraphAt(lines, lineIndexAtOffset(content, index2)),
+    evidence: evidence2(index2),
     source_section: section_type
   }));
 };
-function lineIndexAtOffset(content, offset) {
-  return content.slice(0, offset).split("\n").length - 1;
-}
-function paragraphAt(lines, index2) {
-  const isBlank = (line) => line === void 0 || line.trim() === "";
-  let start = index2;
-  while (!isBlank(lines[start - 1]))
-    start -= 1;
-  let end = index2 + 1;
-  while (!isBlank(lines[end]))
-    end += 1;
-  return lines.slice(start, end).join("\n");
-}
 function extractDataModel({ content, section_type }) {
   return Array.from(dataModelStatements(content), ({ id, name: name325, start, end }) => ({
     claim_id: id,
@@ -43819,7 +43889,7 @@ function testFunctionMatches(text4) {
   const found = [];
   for (const m of text4.matchAll(FUNCTION_DECLARATION_RE)) {
     if (isTestName(m[1]))
-      found.push({ name: m[1], text: m[0], index: m.index });
+      found.push({ name: m[1], index: m.index });
   }
   return found;
 }
@@ -43827,43 +43897,37 @@ function testClaimId(index2, name325) {
   return `TEST-${(index2 + 1).toString().padStart(3, "0")}-${name325.slice(0, 32)}`;
 }
 var extractTests = ({ content, section_type }) => {
-  const lines = content.split(/\r?\n/);
-  const firstLine = /* @__PURE__ */ new Map();
-  lines.forEach((line, index2) => {
-    const key = line.trim();
-    if (!firstLine.has(key))
-      firstLine.set(key, index2);
-  });
-  return testFunctionMatches(content).map(({ name: name325, text: text4 }, index2) => {
-    const idx = firstLine.get(text4);
-    return {
-      claim_id: testClaimId(index2, name325),
-      claim_type: "test_coverage",
-      text: `Test function: ${name325}`,
-      evidence: idx === void 0 ? text4 : snippetAt(lines, idx, 2, 4),
-      source_section: section_type
-    };
-  });
+  const matches = testFunctionMatches(content);
+  const starts = matches.map(({ index: index2 }) => index2).map(lineLocator(content));
+  const evidence2 = itemEvidence(linesOf(content), starts);
+  return matches.map(({ name: name325 }, position) => ({
+    claim_id: testClaimId(position, name325),
+    claim_type: "test_coverage",
+    text: `Test function: ${name325}`,
+    evidence: evidence2(starts[position]),
+    source_section: section_type
+  }));
 };
 var RISK_LINE_RE = /^\s*(?:-|\*)\s*(?:\*\*Risk\*\*[:|]?\s*)?(.+?(?:risk|failure|hazard|threat|attack|vulnerab).+)$/i;
 var extractRisks = ({ content, section_type }) => {
-  const claims = [];
-  let counter = 0;
-  for (const m of matchAllLines(RISK_LINE_RE, content)) {
-    counter += 1;
-    claims.push({
-      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
-      claim_type: "risk",
-      text: m[1].trim(),
-      evidence: snippet(content, m[0], 2, 2, RISK_LINE_RE),
-      source_section: section_type
-    });
-  }
-  return claims;
+  const lines = linesOf(content);
+  const risks = lines.flatMap((line, start) => {
+    const text4 = RISK_LINE_RE.exec(line)?.[1].trim();
+    return text4 === void 0 ? [] : [{ text: text4, start }];
+  });
+  const evidence2 = itemEvidence(lines, risks.map(({ start }) => start));
+  return risks.map(({ text: text4, start }, position) => ({
+    claim_id: `RISK-${(position + 1).toString().padStart(2, "0")}`,
+    claim_type: "risk",
+    text: text4,
+    evidence: evidence2(start),
+    source_section: section_type
+  }));
 };
 var SP_TOTAL_RE = /total\s*[:|=]\s*(\d+)\s*(?:sp|story\s*points?)?/gi;
 var extractStoryPoints = ({ content, section_type }) => {
   const claims = [];
+  const evidence2 = evidenceAt(content);
   let counter = 0;
   for (const m of content.matchAll(SP_TOTAL_RE)) {
     counter += 1;
@@ -43871,7 +43935,7 @@ var extractStoryPoints = ({ content, section_type }) => {
       claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
       claim_type: "story_point_arithmetic",
       text: `Story-point total claim: ${m[0]}`,
-      evidence: snippet(content, m[0], 2, 2, SP_TOTAL_RE),
+      evidence: evidence2(m.index),
       source_section: section_type
     });
   }
@@ -44003,6 +44067,7 @@ function riskSpans(section_type, content) {
 }
 function performanceSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans = [];
   for (const { re: re2, subtype } of NFR_PATTERNS) {
     let counter = 0;
@@ -44011,7 +44076,7 @@ function performanceSpans(section_type, content) {
       spans.push({
         claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
         section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
+        span: unitSpanAtLine(lines, line(m.index))
       });
     }
   }
@@ -44019,6 +44084,7 @@ function performanceSpans(section_type, content) {
 }
 function architectureSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans = [];
   for (const { re: re2, label } of ARCH_PATTERNS) {
     const m = content.match(re2);
@@ -44026,7 +44092,7 @@ function architectureSpans(section_type, content) {
       spans.push({
         claim_id: `ARCH-${label.toUpperCase()}`,
         section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
+        span: unitSpanAtLine(lines, line(m.index))
       });
     }
   }
@@ -44034,10 +44100,11 @@ function architectureSpans(section_type, content) {
 }
 function securitySpans(section_type, content) {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   return securityMentions(content).map(({ id, index: index2 }) => ({
     claim_id: id,
     section_type,
-    span: unitSpanAtLine(lines, lineIndexAtOffset(content, index2))
+    span: unitSpanAtLine(lines, line(index2))
   }));
 }
 function dataModelSpans(section_type, content) {
@@ -44074,6 +44141,7 @@ function lineBreaks(content, from, to2) {
 }
 function storyPointSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans = [];
   let counter = 0;
   for (const m of content.matchAll(SP_TOTAL_RE)) {
@@ -44081,7 +44149,7 @@ function storyPointSpans(section_type, content) {
     spans.push({
       claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
       section_type,
-      span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
+      span: unitSpanAtLine(lines, line(m.index))
     });
   }
   return spans;
@@ -44145,12 +44213,21 @@ var MECHANICAL_METHOD_MARKERS = [
   /\baucune occurrence\b/i,
   /\bcheck ?sum\b|\bsha256\b/i
 ];
+function ownWords({ claim_type, evidence: evidence2, claim_id }) {
+  switch (claim_type) {
+    case "acceptance_criteria_completeness":
+      return acceptanceProseEvidence(evidence2, claim_id);
+    case "data_model":
+      return [evidence2];
+    default:
+      return [];
+  }
+}
 function classifyClaimTier(claim2) {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
     return "subjective";
   }
-  const candidates = claim2.claim_type === "acceptance_criteria_completeness" ? [claim2.text, ...acceptanceProseEvidence(claim2.evidence, claim2.claim_id)] : [`${claim2.text} ${claim2.evidence}`];
-  return candidates.some((text4) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text4))) ? "mechanical" : "subjective";
+  return [claim2.text, ...ownWords(claim2)].some((text4) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text4))) ? "mechanical" : "subjective";
 }
 
 // packages/verification/dist/mechanical-verdict.js
@@ -44643,9 +44720,7 @@ function claimBlock(claim2) {
 }
 function codebaseRules({ codebase_excerpts }) {
   return codebase_excerpts.length === 0 ? [] : [
-    "- A file, directory or declaration is shown when <codebase_context> lists it or states that it exists, in the observations of the code or in the accepted request: either is enough. One that the request says is absent, or is to be created, is not shown. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
-    "- <codebase_context> is incomplete: that a name is not shown proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file, directory or declaration that is not shown gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof."
+    "- You see only a part of the repository, so you cannot tell whether a file, a directory, a declaration or a tool that a claim names exists there. Never judge it: that you cannot see a name is no reason to refuse a claim. When the document or the accepted request itself contradicts the existence the claim relies on, that contradiction is a reason to refuse."
   ];
 }
 function contextSections(context) {
@@ -45005,164 +45080,6 @@ var DOCUMENT_LEVEL_RULES = [
   "contradictory_publication_policy",
   "consistent_control_names"
 ];
-
-// packages/validation/dist/hard-output-rules/rules/helpers.js
-var QUOTED = 120;
-function excerpt(text4) {
-  return text4.length > QUOTED ? `${text4.slice(0, QUOTED)}\u2026 (${text4.length} characters)` : text4;
-}
-function findPatternViolations(pattern, content, rule, sectionType, message) {
-  const matches = content.match(pattern);
-  if (!matches)
-    return [];
-  return matches.map((match) => ({
-    rule,
-    sectionType,
-    message,
-    offendingContent: excerpt(match),
-    location: null,
-    isCritical: isCriticalRule(rule),
-    scorePenalty: scorePenalty(rule)
-  }));
-}
-function findAbsenceViolation(content, signals, threshold, rule, sectionType, message) {
-  const lowered = content.toLowerCase();
-  const signalCount = signals.filter((s) => lowered.includes(s)).length;
-  if (signalCount < threshold) {
-    return [makeAdvisoryViolation(rule, sectionType, message)];
-  }
-  return [];
-}
-function makeAdvisoryViolation(rule, sectionType, message) {
-  return {
-    rule,
-    sectionType,
-    message,
-    offendingContent: null,
-    location: null,
-    isCritical: false,
-    scorePenalty: 0,
-    isAdvisory: true
-  };
-}
-function makeViolation(rule, sectionType, message, offendingContent = null) {
-  return {
-    rule,
-    sectionType,
-    message,
-    offendingContent,
-    location: null,
-    isCritical: isCriticalRule(rule),
-    scorePenalty: scorePenalty(rule)
-  };
-}
-function extractCodeBlocks(content) {
-  const pattern = /```(?:\w+)?[ \t]*\r?\n([\s\S]*?)```/g;
-  const LEADING_BLANK = /^(?:[ \t]*\r?\n)+/;
-  const blocks3 = [];
-  let match;
-  while ((match = pattern.exec(content)) !== null) {
-    blocks3.push(match[1].replace(LEADING_BLANK, ""));
-  }
-  return blocks3;
-}
-function extractTypeName(line) {
-  const typeKeywords = [
-    "struct",
-    "class",
-    "enum",
-    "interface",
-    "object",
-    "record"
-  ];
-  const words2 = line.split(/\s+/).filter((w) => w.length > 0);
-  for (let i2 = 0; i2 < words2.length; i2++) {
-    const clean = words2[i2].toLowerCase().replace(/[^\w]/g, "");
-    if (typeKeywords.includes(clean) && i2 + 1 < words2.length) {
-      return words2[i2 + 1].replace(/[^\w]/g, "");
-    }
-  }
-  return "Unknown";
-}
-
-// packages/validation/dist/hard-output-rules/rules/listed-ids.js
-var MAX_LISTED_IDS = 20;
-function listedIds(ids, total = ids.length) {
-  const named = ids.slice(0, MAX_LISTED_IDS);
-  const more = total - named.length;
-  const names = named.join(", ");
-  return more > 0 ? `${names} and ${more} more` : names;
-}
-function missingNumbers(sorted) {
-  const first = [];
-  let count3 = 0;
-  for (let i2 = 1; i2 < sorted.length; i2++) {
-    const low = sorted[i2 - 1];
-    const high = sorted[i2];
-    count3 += high - low - 1;
-    for (let n = low + 1; n < high && first.length < MAX_LISTED_IDS; n++)
-      first.push(n);
-  }
-  return { first, count: count3 };
-}
-
-// packages/validation/dist/hard-output-rules/rules/coverage-rules.js
-function checkDocumentFRToACCoverage(sections) {
-  const reqSections = sections.filter((s) => s.type === "requirements");
-  const acSections = sections.filter((s) => s.type === "acceptance_criteria");
-  if (reqSections.length === 0)
-    return [];
-  const reqContent = reqSections.map((s) => s.content).join("\n\n");
-  const frPattern = /^\s*\|\s*(FR-\d+)\s*\|/gm;
-  const definedFRs = /* @__PURE__ */ new Set();
-  let match;
-  while ((match = frPattern.exec(reqContent)) !== null) {
-    definedFRs.add(match[1]);
-  }
-  if (definedFRs.size === 0)
-    return [];
-  const acContent = acSections.map((s) => s.content).join("\n\n");
-  const frRefPattern = /(FR-\d+)/g;
-  const referencedFRs = /* @__PURE__ */ new Set();
-  while ((match = frRefPattern.exec(acContent)) !== null) {
-    referencedFRs.add(match[1]);
-  }
-  const uncoveredFRs = [...definedFRs].filter((fr) => !referencedFRs.has(fr)).sort();
-  if (uncoveredFRs.length > 0) {
-    return [
-      makeViolation("fr_to_ac_coverage", null, `${uncoveredFRs.length} FR(s) have no acceptance criteria: ${listedIds(uncoveredFRs)}`, `Uncovered: ${listedIds(uncoveredFRs)}`)
-    ];
-  }
-  return [];
-}
-function checkDocumentACToTestCoverage(sections) {
-  const acSections = sections.filter((s) => s.type === "acceptance_criteria");
-  const testSections = sections.filter((s) => s.type === "testing");
-  if (acSections.length === 0)
-    return [];
-  const acContent = acSections.map((s) => s.content).join("\n\n");
-  const acPattern = /(AC-\d+)/g;
-  const definedACs = /* @__PURE__ */ new Set();
-  let match;
-  while ((match = acPattern.exec(acContent)) !== null) {
-    definedACs.add(match[1]);
-  }
-  if (definedACs.size === 0)
-    return [];
-  const testContent = testSections.map((s) => s.content).join("\n\n");
-  const acRefPattern = /(AC-\d+)/g;
-  const referencedACs = /* @__PURE__ */ new Set();
-  while ((match = acRefPattern.exec(testContent)) !== null) {
-    referencedACs.add(match[1]);
-  }
-  const uncoveredACs = [...definedACs].filter((ac) => !referencedACs.has(ac)).sort();
-  if (uncoveredACs.length > 0) {
-    return [
-      makeViolation("ac_to_test_coverage", null, `${uncoveredACs.length} AC(s) have no test coverage: ${listedIds(uncoveredACs)}`, `Uncovered: ${listedIds(uncoveredACs)}`)
-    ];
-  }
-  return [];
-}
 
 // packages/validation/dist/hard-output-rules/rules/lexicon-shared.js
 var SHARED_LEXICON = {
@@ -46780,13 +46697,23 @@ function phrases(...ids) {
   }
   return out;
 }
-function matchCount(content, ids) {
+function* mentions(content, phrase) {
+  const term2 = securityTerm(phrase);
+  if (term2) {
+    for (const { index: index2 } of content.matchAll(term2))
+      yield index2;
+    return;
+  }
   const lowered = content.toLowerCase();
-  return phrases(...ids).filter((p) => lowered.includes(p)).length;
+  for (let at = lowered.indexOf(phrase); at !== -1; at = lowered.indexOf(phrase, at + phrase.length))
+    yield at;
+}
+var mentioned = (content, phrase) => !mentions(content, phrase).next().done;
+function matchCount(content, ids) {
+  return phrases(...ids).filter((p) => mentioned(content, p)).length;
 }
 function matchesAny(content, ids) {
-  const lowered = content.toLowerCase();
-  return phrases(...ids).some((p) => lowered.includes(p));
+  return phrases(...ids).some((p) => mentioned(content, p));
 }
 var OPT_OUT_WINDOW = 240;
 function hasExplicitOptOut(content, topicIds) {
@@ -46796,8 +46723,7 @@ function hasExplicitOptOut(content, topicIds) {
   const topicPhrases = phrases(...topicIds);
   const optOutPhrases = phrases("optOut");
   for (const topic of topicPhrases) {
-    let idx = lowered.indexOf(topic);
-    while (idx !== -1) {
+    for (const idx of mentions(content, topic)) {
       const start = Math.max(0, idx - OPT_OUT_WINDOW);
       const end = Math.min(lowered.length, idx + topic.length + OPT_OUT_WINDOW);
       const window = lowered.substring(start, end);
@@ -46805,10 +46731,166 @@ function hasExplicitOptOut(content, topicIds) {
         if (window.includes(marker))
           return true;
       }
-      idx = lowered.indexOf(topic, idx + topic.length);
     }
   }
   return false;
+}
+
+// packages/validation/dist/hard-output-rules/rules/helpers.js
+var QUOTED = 120;
+function excerpt(text4) {
+  return text4.length > QUOTED ? `${text4.slice(0, QUOTED)}\u2026 (${text4.length} characters)` : text4;
+}
+function findPatternViolations(pattern, content, rule, sectionType, message) {
+  const matches = content.match(pattern);
+  if (!matches)
+    return [];
+  return matches.map((match) => ({
+    rule,
+    sectionType,
+    message,
+    offendingContent: excerpt(match),
+    location: null,
+    isCritical: isCriticalRule(rule),
+    scorePenalty: scorePenalty(rule)
+  }));
+}
+function findAbsenceViolation(content, signals, threshold, rule, sectionType, message) {
+  const signalCount = signals.filter((s) => mentioned(content, s)).length;
+  if (signalCount < threshold) {
+    return [makeAdvisoryViolation(rule, sectionType, message)];
+  }
+  return [];
+}
+function makeAdvisoryViolation(rule, sectionType, message) {
+  return {
+    rule,
+    sectionType,
+    message,
+    offendingContent: null,
+    location: null,
+    isCritical: false,
+    scorePenalty: 0,
+    isAdvisory: true
+  };
+}
+function makeViolation(rule, sectionType, message, offendingContent = null) {
+  return {
+    rule,
+    sectionType,
+    message,
+    offendingContent,
+    location: null,
+    isCritical: isCriticalRule(rule),
+    scorePenalty: scorePenalty(rule)
+  };
+}
+function extractCodeBlocks(content) {
+  const pattern = /```(?:\w+)?[ \t]*\r?\n([\s\S]*?)```/g;
+  const LEADING_BLANK = /^(?:[ \t]*\r?\n)+/;
+  const blocks3 = [];
+  let match;
+  while ((match = pattern.exec(content)) !== null) {
+    blocks3.push(match[1].replace(LEADING_BLANK, ""));
+  }
+  return blocks3;
+}
+function extractTypeName(line) {
+  const typeKeywords = [
+    "struct",
+    "class",
+    "enum",
+    "interface",
+    "object",
+    "record"
+  ];
+  const words2 = line.split(/\s+/).filter((w) => w.length > 0);
+  for (let i2 = 0; i2 < words2.length; i2++) {
+    const clean = words2[i2].toLowerCase().replace(/[^\w]/g, "");
+    if (typeKeywords.includes(clean) && i2 + 1 < words2.length) {
+      return words2[i2 + 1].replace(/[^\w]/g, "");
+    }
+  }
+  return "Unknown";
+}
+
+// packages/validation/dist/hard-output-rules/rules/listed-ids.js
+var MAX_LISTED_IDS = 20;
+function listedIds(ids, total = ids.length) {
+  const named = ids.slice(0, MAX_LISTED_IDS);
+  const more = total - named.length;
+  const names2 = named.join(", ");
+  return more > 0 ? `${names2} and ${more} more` : names2;
+}
+function missingNumbers(sorted) {
+  const first = [];
+  let count3 = 0;
+  for (let i2 = 1; i2 < sorted.length; i2++) {
+    const low = sorted[i2 - 1];
+    const high = sorted[i2];
+    count3 += high - low - 1;
+    for (let n = low + 1; n < high && first.length < MAX_LISTED_IDS; n++)
+      first.push(n);
+  }
+  return { first, count: count3 };
+}
+
+// packages/validation/dist/hard-output-rules/rules/coverage-rules.js
+function checkDocumentFRToACCoverage(sections) {
+  const reqSections = sections.filter((s) => s.type === "requirements");
+  const acSections = sections.filter((s) => s.type === "acceptance_criteria");
+  if (reqSections.length === 0)
+    return [];
+  const reqContent = reqSections.map((s) => s.content).join("\n\n");
+  const frPattern = /^\s*\|\s*(FR-\d+)\s*\|/gm;
+  const definedFRs = /* @__PURE__ */ new Set();
+  let match;
+  while ((match = frPattern.exec(reqContent)) !== null) {
+    definedFRs.add(match[1]);
+  }
+  if (definedFRs.size === 0)
+    return [];
+  const acContent = acSections.map((s) => s.content).join("\n\n");
+  const frRefPattern = /(FR-\d+)/g;
+  const referencedFRs = /* @__PURE__ */ new Set();
+  while ((match = frRefPattern.exec(acContent)) !== null) {
+    referencedFRs.add(match[1]);
+  }
+  const uncoveredFRs = [...definedFRs].filter((fr) => !referencedFRs.has(fr)).sort();
+  if (uncoveredFRs.length > 0) {
+    return [
+      makeViolation("fr_to_ac_coverage", null, `${uncoveredFRs.length} FR(s) have no acceptance criteria: ${listedIds(uncoveredFRs)}`, `Uncovered: ${listedIds(uncoveredFRs)}`)
+    ];
+  }
+  return [];
+}
+function checkDocumentACToTestCoverage(sections) {
+  const acSections = sections.filter((s) => s.type === "acceptance_criteria");
+  const testSections = sections.filter((s) => s.type === "testing");
+  if (acSections.length === 0)
+    return [];
+  const acContent = acSections.map((s) => s.content).join("\n\n");
+  const acPattern = /(AC-\d+)/g;
+  const definedACs = /* @__PURE__ */ new Set();
+  let match;
+  while ((match = acPattern.exec(acContent)) !== null) {
+    definedACs.add(match[1]);
+  }
+  if (definedACs.size === 0)
+    return [];
+  const testContent = testSections.map((s) => s.content).join("\n\n");
+  const acRefPattern = /(AC-\d+)/g;
+  const referencedACs = /* @__PURE__ */ new Set();
+  while ((match = acRefPattern.exec(testContent)) !== null) {
+    referencedACs.add(match[1]);
+  }
+  const uncoveredACs = [...definedACs].filter((ac) => !referencedACs.has(ac)).sort();
+  if (uncoveredACs.length > 0) {
+    return [
+      makeViolation("ac_to_test_coverage", null, `${uncoveredACs.length} AC(s) have no test coverage: ${listedIds(uncoveredACs)}`, `Uncovered: ${listedIds(uncoveredACs)}`)
+    ];
+  }
+  return [];
 }
 
 // node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/index.mjs
@@ -52157,9 +52239,9 @@ function tableDefinitions(table2, ids, readSource) {
   const [header] = rows;
   if (header === void 0)
     return [];
-  const headers = cellTexts(header);
-  const metadata = metadataColumns(headers);
-  const sourceIndex = readSource ? headers.findIndex((cell2) => ["source", "traceability", "source/traceability"].includes(cell2.toLowerCase())) : -1;
+  const headers2 = cellTexts(header);
+  const metadata = metadataColumns(headers2);
+  const sourceIndex = readSource ? headers2.findIndex((cell2) => ["source", "traceability", "source/traceability"].includes(cell2.toLowerCase())) : -1;
   const out = [];
   rows.forEach((row2, r) => {
     const cells = cellTexts(row2);
@@ -52573,9 +52655,9 @@ function checkDocumentContradictoryRequirements(sections) {
   }
   if (flagged.size === 0)
     return [];
-  const names = listedIds(named);
+  const names2 = listedIds(named);
   return [
-    makeViolation("contradictory_requirements", null, `${flagged.size} requirement(s) state a quantity an earlier requirement states differently: ${names}`, `Contradictory: ${names}`)
+    makeViolation("contradictory_requirements", null, `${flagged.size} requirement(s) state a quantity an earlier requirement states differently: ${names2}`, `Contradictory: ${names2}`)
   ];
 }
 
@@ -52826,9 +52908,9 @@ function checkDocumentConsistentControlNames(sections) {
   }
   if (flagged.size === 0)
     return [];
-  const names = listedIds(listed);
+  const names2 = listedIds(listed);
   return [
-    makeViolation("consistent_control_names", null, `${flagged.size} acceptance criterion(s) name a control no requirement names: ${names}`, `Inconsistent control names: ${names}`)
+    makeViolation("consistent_control_names", null, `${flagged.size} acceptance criterion(s) name a control no requirement names: ${names2}`, `Inconsistent control names: ${names2}`)
   ];
 }
 
@@ -52930,10 +53012,6 @@ function validateDefineReadiness(sections) {
 
 // packages/validation/dist/hard-output-rules/rules/fenced-blocks.js
 var LINE_BREAK = /\r?\n/;
-var FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)$/;
-function opensBlock(fence2) {
-  return fence2[1][0] !== "`" || !fence2[2].includes("`");
-}
 function indentWidth(indent) {
   let width = 0;
   for (const ch of indent)
@@ -52946,23 +53024,18 @@ function fenceIndent(line) {
 function splitOutsideFences(content) {
   const lines = [];
   const afterBlock = /* @__PURE__ */ new Map();
-  let open2 = null;
+  const read = fenceReader();
   let removed = null;
   for (const line of content.split(LINE_BREAK)) {
-    const fence2 = FENCE_LINE.exec(line);
-    if (open2 === null) {
-      if (fence2 && opensBlock(fence2)) {
-        open2 = fence2[1];
-        removed = Math.min(removed ?? Infinity, fenceIndent(line));
-      } else {
-        if (removed !== null)
-          afterBlock.set(lines.length, removed);
-        removed = null;
-        lines.push(line);
-      }
-    } else if (fence2 && fence2[1][0] === open2[0] && fence2[1].length >= open2.length && fence2[2].trim() === "") {
-      open2 = null;
-    }
+    const place = read(line);
+    if (place === "opens")
+      removed = Math.min(removed ?? Infinity, fenceIndent(line));
+    if (place !== "outside")
+      continue;
+    if (removed !== null)
+      afterBlock.set(lines.length, removed);
+    removed = null;
+    lines.push(line);
   }
   return { lines, afterBlock };
 }
@@ -53056,9 +53129,9 @@ function checkDocumentDependencyTargetsDefined(sections) {
   const undefinedTargets = [...targets].filter(([key]) => !defined.has(key)).map(([, id]) => id).sort();
   if (undefinedTargets.length === 0)
     return [];
-  const names = listedIds(undefinedTargets);
+  const names2 = listedIds(undefinedTargets);
   return [
-    makeViolation("dependency_targets_defined", null, `${undefinedTargets.length} dependency target(s) are defined nowhere in the document: ${names}`, `Undefined: ${names}`)
+    makeViolation("dependency_targets_defined", null, `${undefinedTargets.length} dependency target(s) are defined nowhere in the document: ${names2}`, `Undefined: ${names2}`)
   ];
 }
 
@@ -53186,9 +53259,9 @@ function checkDocumentMeasurableRequirements(sections) {
   }
   if (flagged.size === 0)
     return [];
-  const names = listedIds(quoted3);
+  const names2 = listedIds(quoted3);
   return [
-    makeViolation("measurable_requirements", null, `${flagged.size} requirement(s) state an unbounded quality with no number: ${names}`, `Unmeasurable: ${names}`)
+    makeViolation("measurable_requirements", null, `${flagged.size} requirement(s) state an unbounded quality with no number: ${names2}`, `Unmeasurable: ${names2}`)
   ];
 }
 
@@ -53716,9 +53789,9 @@ function checkDocumentTestableAcceptanceCriteria(sections) {
   }
   if (flagged.size === 0)
     return [];
-  const names = listedIds(quoted3);
+  const names2 = listedIds(quoted3);
   return [
-    makeViolation("testable_acceptance_criteria", null, `${flagged.size} acceptance criterion(s) state how a person feels, which no test can observe: ${names}`, `Untestable: ${names}`)
+    makeViolation("testable_acceptance_criteria", null, `${flagged.size} acceptance criterion(s) state how a person feels, which no test can observe: ${names2}`, `Untestable: ${names2}`)
   ];
 }
 
@@ -53811,13 +53884,13 @@ var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
 var proved = provedTable("the column of story points", STORY_POINTS_TABLE);
 var some = (rows, counts) => proved.select(rows, counts).found;
 function hasStoryPoints({ header, rows }) {
-  const names = header.map(plainCell);
-  const isAmount = (row2, at) => proved.answer(`amount	${cell(SP_ALONE.test(names[at]))}${cell(POINTS.test(plainCell(row2[at])))}`) === "1";
+  const names2 = header.map(plainCell);
+  const isAmount = (row2, at) => proved.answer(`amount	${cell(SP_ALONE.test(names2[at]))}${cell(POINTS.test(plainCell(row2[at])))}`) === "1";
   const facts = [
-    some(names, (name325) => STORY_POINTS.test(name325)),
-    some(names, (name325) => REQUIREMENT_HEADERS.has(name325.toUpperCase())),
+    some(names2, (name325) => STORY_POINTS.test(name325)),
+    some(names2, (name325) => REQUIREMENT_HEADERS.has(name325.toUpperCase())),
     some(rows, ([first]) => REQUIREMENT_CELL.test(first)),
-    some(rows, (row2) => some(names.keys(), (at) => isAmount(row2, at)))
+    some(rows, (row2) => some(names2.keys(), (at) => isAmount(row2, at)))
   ];
   return proved.answer(`story_points	${facts.map(cell).join("")}`) === "present";
 }
@@ -53829,43 +53902,22 @@ function checkSPNotInFRTable(content, sectionType) {
 function checkNoAnyCodable(content, sectionType) {
   return findPatternViolations(/\bAny(?:Codable|Encodable|Decodable|JSON)\b/g, content, "no_any_codable", sectionType, "Found prohibited AnyCodable/AnyEncodable/AnyDecodable/AnyJSON type");
 }
+var CLOCK_RE = /\b(?:NOW\s*\(\s*\)|CURRENT_TIMESTAMP\b)/i;
 function checkNoNowInPartialIndexes(content, sectionType) {
-  return findPatternViolations(/CREATE\s+INDEX\b[^;]*WHERE\b[^;]*\b(?:NOW\s*\(\)|CURRENT_TIMESTAMP)/gi, content, "no_now_in_partial_indexes", sectionType, "NOW()/CURRENT_TIMESTAMP in partial index WHERE clause \u2014 evaluated once at creation, not at query time");
+  return schemaDeclarations(content).filter(({ kind, text: text4 }) => kind === "index" && CLOCK_RE.test(statementWords(text4).split(/\bWHERE\b/i).slice(1).join(" "))).map(({ text: text4 }) => makeViolation("no_now_in_partial_indexes", sectionType, "NOW()/CURRENT_TIMESTAMP in partial index WHERE clause \u2014 evaluated once at creation, not at query time", excerpt(text4)));
+}
+function names(text4, name325) {
+  const escaped = name325.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}_$])${escaped}(?![\\p{L}\\p{N}_$])`, "iu").test(text4);
 }
 function checkNoOrphanDDL(content, sectionType) {
-  const typePattern = /CREATE\s+(?:TYPE|ENUM)\s+(\w+)/gi;
-  const violations = [];
-  let match;
-  while ((match = typePattern.exec(content)) !== null) {
-    const typeName = match[1];
-    const escapedName = typeName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const refPattern = new RegExp(`\\b${escapedName}\\b`, "gi");
-    const refMatches = content.match(refPattern);
-    const refCount = refMatches ? refMatches.length : 0;
-    if (refCount <= 1) {
-      violations.push(makeViolation("no_orphan_ddl", sectionType, `Type '${typeName}' is defined but never referenced by any table or column`, `CREATE TYPE/ENUM ${typeName}`));
-    }
-  }
-  return violations;
+  return schemaDeclarations(content).filter(({ kind, ownName, start, headerEnd }) => kind === "type" && !names(content.slice(0, start), ownName) && !names(content.slice(headerEnd), ownName)).map(({ name: name325 }) => makeViolation("no_orphan_ddl", sectionType, `Type '${name325}' is defined but never referenced by any table or column`, `CREATE TYPE/ENUM ${name325}`));
 }
 function checkFKReferencesExist(content, sectionType) {
-  const createPattern = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)/gi;
-  const tableNames = /* @__PURE__ */ new Set();
-  let match;
-  while ((match = createPattern.exec(content)) !== null) {
-    tableNames.add(match[1].toLowerCase());
-  }
-  if (tableNames.size === 0)
+  const tables = new Set(schemaDeclarations(content).flatMap(({ kind, ownName }) => kind === "table" ? [ownName.toLowerCase()] : []));
+  if (tables.size === 0)
     return [];
-  const refPattern = /REFERENCES\s+(\w+)/gi;
-  const violations = [];
-  while ((match = refPattern.exec(content)) !== null) {
-    const refTarget = match[1];
-    if (!tableNames.has(refTarget.toLowerCase())) {
-      violations.push(makeViolation("fk_references_exist", sectionType, `Foreign key references table '${refTarget}' which has no CREATE TABLE in the data model`, `REFERENCES ${refTarget}`));
-    }
-  }
-  return violations;
+  return foreignKeyTables(content).filter(({ ownName }) => !tables.has(ownName.toLowerCase())).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
 }
 
 // packages/validation/dist/hard-output-rules/rules/architecture-rules.js
@@ -60680,6 +60732,10 @@ function containsSpan(content, span) {
   const needle = span.split(/\r?\n/);
   return hay.some((_, i2) => needle.every((line, j) => hay[i2 + j] === line));
 }
+function holdableSpans(accepted, refused) {
+  const nested = (one, other) => one.section === other.section && (containsSpan(one.span, other.span) || containsSpan(other.span, one.span));
+  return accepted.filter((span) => !refused.some((other) => nested(span, other)));
+}
 function sectionSpans(spans, sectionType) {
   return [...new Set(spans.filter(({ section }) => section === sectionType).map(({ span }) => span))];
 }
@@ -61407,7 +61463,7 @@ function dispatchVerify(state, requests, config6, sampled) {
     claim_ids: requests.map((r) => r.claim.claim_id),
     judges: requests.map((r) => r.judge),
     sampled,
-    ...state.planning_request && { fitted: true }
+    fitted: true
   }, judgeSlots(requests, config6), config6);
 }
 function planPanelBudget(state, config6) {
@@ -63267,11 +63323,11 @@ function scopeRoundFindings(state, allSpans) {
 }
 function acceptedSpans(state, findings, allSpans) {
   const refused = new Set(findings.flatMap(({ claims }) => claims));
-  const refusedSpanKeys = new Set(findings.flatMap(({ spans }) => spans.map(({ section, span }) => `${section}\0${span}`)));
   const following = new Set(projectDefineDocument(documentSections(state.sections)).acceptance.filter(({ requirement_ids }) => requirement_ids.some((requirement) => refused.has(requirement))).map(({ id }) => id));
   const judged = new Set(state.pending_completion.verification.judge_verdicts.map(({ claim_id }) => claim_id));
   const accepted = new Set([...judged].filter((claim2) => !refused.has(claim2) && !following.has(claim2)));
-  return uniqueSourceSpans(allSpans.filter(({ claim_id, section_type, span }) => accepted.has(claim_id) && !refusedSpanKeys.has(`${section_type}\0${span}`)).map(({ section_type, span }) => ({ section: section_type, span })));
+  const spans = uniqueSourceSpans(allSpans.filter(({ claim_id }) => accepted.has(claim_id)).map(({ section_type, span }) => ({ section: section_type, span })));
+  return holdableSpans(spans, findings.flatMap((finding) => finding.spans));
 }
 function mayRevise(state) {
   return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;
@@ -63323,7 +63379,7 @@ function findingQuestion(state, { round: round3, index: index2 }) {
       "",
       findingText(finding),
       "",
-      `Answer in your own words with a decision, or with a fact the draft cannot see, in at most ${CLARIFICATION_TURN_CHARS} characters: it is recorded as your answer to this finding. Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". When every finding has its answer, ` + (state.define_revision_experiment ? "the revision may retain a checked prefix, " : "each section is drafted again, ") + "the claims the review accepted are kept as they are, and the whole Define is judged again. No answer passes a Define."
+      `Answer in your own words with a decision, or with a fact the draft cannot see, in at most ${CLARIFICATION_TURN_CHARS} characters: it is recorded as your answer to this finding. Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". When every finding has its answer, ` + (state.define_revision_experiment ? "the revision may retain a checked prefix, " : "each section is drafted again, ") + "the claims the review accepted are kept as they are unless nested with a refused text, and the whole Define is judged again. No answer passes a Define."
     ].join("\n"),
     options: [...FINDING_OPTIONS],
     multi_select: false
@@ -64340,11 +64396,11 @@ function readReviewAuthority(value, reviewId2, plan) {
     return void 0;
   const manifest = result.data;
   const { source_sha256: sources, files_sha256: expected } = manifest;
-  const names = Object.keys(expected);
+  const names2 = Object.keys(expected);
   if (manifest.run_id !== plan.run_id || manifest.step !== plan.proposal.step || sources.define !== plan.define_sha256 || sources.proposal !== plan.proposal_sha256 || sources.policy !== reviewDigest(authority.policy) || // Source: architect-os fcf9d2c6, tools/plan/src/application/prepare.ts.
   authority.decision.approval_sha256 !== reviewDigest(JSON.stringify(authority.manifest)))
     return void 0;
-  if (!Object.hasOwn(expected, "brief.md") || !Object.hasOwn(expected, "step.json") || names.length !== Object.keys(authority.files).length || names.some((name325) => !Object.hasOwn(authority.files, name325) || expected[name325] !== reviewDigest(authority.files[name325])))
+  if (!Object.hasOwn(expected, "brief.md") || !Object.hasOwn(expected, "step.json") || names2.length !== Object.keys(authority.files).length || names2.some((name325) => !Object.hasOwn(authority.files, name325) || expected[name325] !== reviewDigest(authority.files[name325])))
     return void 0;
   if (authority.step_record && !stepRecordMatchesAuthority(authority.step_record, authority.base_revision, manifest, plan.proposal.acceptance_ids))
     return void 0;
@@ -108311,7 +108367,7 @@ function findTscBinary() {
   return null;
 }
 async function codeOracle(payload) {
-  const { snippet: snippet2, expected_compiles } = payload;
+  const { snippet, expected_compiles } = payload;
   const tscBin = findTscBinary();
   if (tscBin === null) {
     throw new OracleUnavailableError("code", "tsc binary not found; install TypeScript to get real compilation verdicts.");
@@ -108324,7 +108380,7 @@ async function codeOracle(payload) {
   const tempDir = mkdtempSync(join7(tmpdir(), "prd-gen-code-oracle-"));
   const snippetFile = join7(tempDir, "snippet.ts");
   try {
-    writeFileSync2(snippetFile, snippet2, "utf8");
+    writeFileSync2(snippetFile, snippet, "utf8");
     let compilesCleanly;
     let stderr = "";
     try {
@@ -108341,7 +108397,7 @@ async function codeOracle(payload) {
       }
     }
     const truth = compilesCleanly === expected_compiles;
-    const evidence2 = `codeOracle: tsc="${tscVersion}"; snippet="${snippetSummary(snippet2)}"; compiles_cleanly=${String(compilesCleanly)}; expected_compiles=${String(expected_compiles)}; ` + (stderr ? `stderr="${stderr}"; ` : `stderr=none; `) + `truth=${String(truth)}.`;
+    const evidence2 = `codeOracle: tsc="${tscVersion}"; snippet="${snippetSummary(snippet)}"; compiles_cleanly=${String(compilesCleanly)}; expected_compiles=${String(expected_compiles)}; ` + (stderr ? `stderr="${stderr}"; ` : `stderr=none; `) + `truth=${String(truth)}.`;
     return { truth, oracle_evidence: evidence2 };
   } finally {
     try {
@@ -108350,8 +108406,8 @@ async function codeOracle(payload) {
     }
   }
 }
-function snippetSummary(snippet2) {
-  const oneLine2 = snippet2.replace(/\s+/g, " ").trim();
+function snippetSummary(snippet) {
+  const oneLine2 = snippet.replace(/\s+/g, " ").trim();
   return oneLine2.length > 60 ? oneLine2.slice(0, 60) + "..." : oneLine2;
 }
 
@@ -109009,14 +109065,14 @@ var RunFiles = class {
     return removed;
   }
   list(suffix) {
-    let names;
+    let names2;
     try {
-      names = readdirSync3(this.dir);
+      names2 = readdirSync3(this.dir);
     } catch {
       return [];
     }
     const entries = [];
-    for (const name325 of names) {
+    for (const name325 of names2) {
       if (!name325.endsWith(suffix))
         continue;
       const path2 = join10(this.dir, name325);
@@ -109939,6 +109995,10 @@ function pageOf3(plan, offset, count3, budgetChars) {
   const total = plan.judge_requests.length;
   const end = offset + count3;
   const judge_requests = plan.judge_requests.slice(offset, end);
+  const claims = plan.claims.filter(({ claim_id }) => {
+    const first = Math.max(0, plan.judge_requests.findIndex(({ claim: claim2 }) => claim2.claim_id === claim_id));
+    return first >= offset && (first < end || first === 0);
+  });
   const marker = {
     offset,
     count: count3,
@@ -109947,7 +110007,7 @@ function pageOf3(plan, offset, count3, budgetChars) {
     final_chars: 0,
     budget_chars: budgetChars
   };
-  const draft = offset === 0 ? { claims: plan.claims, judge_requests, mechanical_claims: plan.mechanical_claims, __page: marker } : { judge_requests, __page: marker };
+  const draft = offset === 0 ? { claims, judge_requests, mechanical_claims: plan.mechanical_claims, __page: marker } : { claims, judge_requests, __page: marker };
   const finalChars = selfMeasuredChars(planWireText(draft).length);
   return { ...draft, __page: { ...marker, final_chars: finalChars } };
 }
@@ -109964,7 +110024,7 @@ function pagePlanResponse(plan, offset, budgetChars = MAX_RESPONSE_CHARS) {
   const count3 = largestFittingCount((n) => pageOf3(plan, offset, n, budgetChars).__page.final_chars, total - offset, budgetChars);
   return pageOf3(plan, offset, count3, budgetChars);
 }
-var PLAN_PAGING_DESCRIPTION = "The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims and mechanical_claims are on the page at offset 0 only.";
+var PLAN_PAGING_DESCRIPTION = "The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims lists each claim once, on the page of its first judge request; the claims no judge reads and mechanical_claims are on the page at offset 0.";
 function planPageResult(plan, offset) {
   const page = pagePlanResponse(plan, offset ?? 0);
   const content = [{ type: "text", text: planWireText(page) }];
