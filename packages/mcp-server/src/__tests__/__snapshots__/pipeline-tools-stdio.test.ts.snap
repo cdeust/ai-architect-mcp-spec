@@ -518,7 +518,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
           },
           "define_grounding_v1": {
             "additionalProperties": false,
-            "description": "Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit.",
+            "description": "Hosted Define only. Host-supplied Codebase graph counts, exact symbol matches and, in matched_paths, the files and directories proven to exist at the selected commit.",
             "properties": {
               "commit": {
                 "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
@@ -556,12 +556,18 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                 ],
                 "type": "object",
               },
+              "matched_paths": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "matched_symbols": {
                 "items": {
                   "additionalProperties": false,
                   "properties": {
                     "file_path": {
-                      "maxLength": 384,
                       "minLength": 1,
                       "type": "string",
                     },
@@ -573,7 +579,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                       "type": "string",
                     },
                     "qualified_name": {
-                      "maxLength": 384,
                       "minLength": 1,
                       "type": "string",
                     },
@@ -585,7 +590,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                   ],
                   "type": "object",
                 },
-                "maxItems": 32,
                 "type": "array",
               },
               "producer": {

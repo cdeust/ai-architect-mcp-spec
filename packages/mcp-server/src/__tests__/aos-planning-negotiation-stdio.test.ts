@@ -399,6 +399,7 @@ describe("architect-os drives a Define its review refuses through one revision",
       producer: { version: "0.15.0", binary_sha256: "c".repeat(64) },
       graph_stats: { nodes: 2, edges: 1, communities: 1, processes: 0 },
       matched_symbols: [{ qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "verbatim" }],
+      matched_paths: ["billing.ts", "src/"],
     },
     accepted_intent_v1: { source_sha256: digest(START.feature_description), feature_sha256: digest(START.feature_description) },
   };
