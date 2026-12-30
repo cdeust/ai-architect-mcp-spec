@@ -16,8 +16,10 @@
  * The rule says what is NOT read, never what is: a sentence it misses costs
  * one judgement too many, where a form missing from a list of what is read
  * would leave a schema that nobody judges. A SQL comment is a blank wherever a
- * blank may stand, except one that holds the word `CREATE`: reading each
- * comment no further than the next `CREATE` is what keeps the scan linear.
+ * blank may stand. Each `CREATE` reads no further than the next one, which
+ * keeps the scan linear: a comment that holds the word, or that nothing
+ * closes, is not read through. One that stands after the name hides what
+ * follows, and the declaration is then read (UNREAD).
  *
  * The names and the modifiers are those of PostgreSQL, the dialect the drafter
  * is asked for (section-prompts.ts), with the quoted names and `VIRTUAL` of
@@ -40,8 +42,10 @@ const OPENS = String.raw`${BLANK}*\(`;
 const START = sql(String.raw`(?:${OPENS}| AS(?:${OPENS}| (?:SELECT|WITH|VALUES|TABLE|ENUM|RANGE|OBJECT)\b)| PARTITION OF | (?:OF|LIKE|FROM) ${NAME}${BLANK}*(?=[(;])| USING ${NAME}${OPENS}| WITH${OPENS})`);
 /** What starts the text of an index: its table, then its columns. */
 const INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPENS}`);
+/** A comment that no blank reads, after the name and any words of the header: whether it hides what starts the text cannot be told. */
+const UNREAD = String.raw`(?=(?:${BLANK}+(?!CREATE\b)${NAME})*${BLANK}*(?!${BLANK})(?:--|\/\*))`;
 
-const DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?<columns>${OPENS})?))`);
+const DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 /** `CREATE`, whether it starts a statement (`alone`), then its declaration as a lookahead, so that each `CREATE` of the text is tried whatever the one before it read. */
 const DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\S\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
 const NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
@@ -117,8 +121,8 @@ interface SchemaHeader {
 function* headers(content: string): Generator<SchemaHeader> {
   const inCode = within(codeRanges(content));
   for (const { 0: create, index: start, groups } of content.matchAll(DECLARATION_RE)) {
-    const { alone, rest, kind, name, index, on, bare, start: text, end, columns } = groups!;
-    const declares = (text ?? on ?? columns) !== undefined || (alone !== undefined && end !== undefined);
+    const { alone, rest, kind, name, index, on, bare, start: text, unread, end, columns, hidden } = groups!;
+    const declares = (text ?? unread ?? on ?? columns ?? hidden) !== undefined || (alone !== undefined && end !== undefined);
     if (!declares && !inCode(start)) continue;
     yield {
       kind: kind === undefined ? "index" : KIND_OF[kind.toUpperCase()]!,

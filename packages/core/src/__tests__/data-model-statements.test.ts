@@ -16,6 +16,7 @@ describe("dataModelStatements", () => {
     "CREATE TABLE statements of users are out of scope;", "CREATE VIEW names as selected by the team;",
     "CREATE TABLE of contents;", "CREATE TABLE;", "`CREATE TABLE` `users` (id);", "CREATE TABLE users is planned; not written.",
     "Both `a` and `b`, no CREATE TABLE and no migration;", "```sql\nSELECT 1;\n```\nNo CREATE TABLE and no migration;",
+    "No CREATE TABLE and /* two */ no migration;", "No CREATE TABLE and no CREATE TYPE /* CREATE */ either;",
     "A stray ` here.\n\nNo CREATE TABLE and no migration; another ` there.",
   ])("reads no declaration in the sentence %j", (content) => {
     expect(names(content)).toEqual([]);
@@ -36,18 +37,23 @@ describe("dataModelStatements", () => {
     ["CREATE TABLE users -- the accounts\n(id int);", "users"], ["CREATE TABLE users /* the accounts */ (id int);", "users"], ["CREATE VIEW v AS -- active\nSELECT 1;", "v"],
     ["CREATE /* a */ TABLE -- b\n users (id int);", "users"], ["CREATE TABLE IF /* new */ NOT EXISTS users (id int);", "users"], ["CREATE UNIQUE /* one */ INDEX u1 /* on */ ON users /* by */ (id);", "u1"],
     ["CREATE TABLE a /* its schema */ . b (id int);", "a.b"],
+    ["CREATE TABLE users /* CREATE by hand */ (id int);", "users"], ["CREATE TABLE users -- CREATE by hand; twice\n(id int);", "users"], ["CREATE VIEW v AS -- CREATE by hand\nSELECT 1;", "v"],
+    ["CREATE INDEX i /* CREATE */ ON t (a);", "i"], ["CREATE INDEX i ON /* CREATE */ t (a);", "i"], ["CREATE INDEX i ON \"t\" /* one */ /* CREATE */ (a);", "i"], ["CREATE TABLE users /* never closed (id int);", "users"],
   ])("reads the declaration %j in prose and in code", (statement, name) => {
     for (const content of [statement, `\`\`\`sql\n${statement}\n\`\`\``]) expect(read(content), content).toEqual([[`DDL-01-${name.toUpperCase().replace(".", "_")}`, name, statement]]);
   });
 
   it.each([
     ["CREATE TABLE users ENGINE=x;", "users"], ["CREATE UNIQUE INDEX idx;", "idx"], ["CREATE TABLE and no migration;", "and"], ["CREATE TABLE IF NOT;", "IF"],
-    ["CREATE TABLE users /* CREATE by hand */ (id int);", "users"], ["CREATE TABLE users -- CREATE by hand\n> (id int);", "users"],
   ])("reads %j in code, whatever follows its name, and not in prose", (statement, name) => {
     for (const code of [`\`${statement}\``, `\`\` ${statement} \`\``, `\`\`\`sql\n${statement}\n\`\`\``, `~~~\n\n${statement}`, `> \`\`\`sql\n> ${statement}\n> \`\`\``]) {
       expect(names(`It runs\n${code}`).map(([, found]) => found), code).toEqual([name]);
     }
     expect(names(`It runs ${statement}`)).toEqual([]);
+  });
+
+  it("reads a sentence where a comment that cannot be read through follows the name", () => {
+    expect(names("No CREATE TABLE and no /* CREATE */ migration;").map(([, name]) => name)).toEqual(["and"]);
   });
 
   it("reads a statement that only names its type at the start of a line or after another statement, and not after a word", () => {

@@ -86,11 +86,11 @@ describe("the schema declarations", () => {
   const create = fc.constantFrom("CREATE", "create", "Create");
   const blank = fc.constantFrom(" ", "  ", "\n", "\t");
   const name = fc.constantFrom("users", "Order_1", "IF NOT EXISTS t2", "public.users", "and", "IF");
-  const comment = fc.constantFrom("", "", " -- the user's; accounts\n", " /* kept; \"as is\" */ ", "\n");
+  const comment = fc.constantFrom("", "", " -- the user's; accounts\n", " /* kept; \"as is\" */ ", " /* CREATE by hand */ ", " -- CREATE by hand\n", "\n");
   const body = fc.constantFrom("(id int)", "(a text DEFAULT 'x;y', b int)", "(\n  a int, -- one; two\n  b text\n)", "(a text DEFAULT 'it''s')", "(\"a;b\" int /* ; */)");
   /** A declaration anywhere: something starts it after its name. */
-  const started = fc.tuple(create, blank, kind, blank, name, comment, body, fc.constantFrom(";", ";", "")).map(([word, first, what, second, called, note, text, end]) =>
-    [word, first, what, second, called, note, what === "INDEX" ? " ON t " : "", text, end].join(""));
+  const started = fc.tuple(create, blank, kind, blank, name, comment, comment, body, fc.constantFrom(";", ";", "")).map(([word, first, what, second, called, note, other, text, end]) =>
+    [word, first, what, second, called, note, what === "INDEX" ? ` ON${other} t ` : other, text, end].join(""));
   /** One whose text starts as no other does: a declaration in code alone. */
   const unknown = fc.tuple(create, blank, kind, blank, name, fc.constantFrom(" ENGINE=x;", " FOR ever;", ";", " no more;")).map((parts) => parts.join(""));
   const place = fc.constantFrom<readonly [string, string]>(

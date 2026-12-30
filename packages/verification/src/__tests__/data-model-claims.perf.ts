@@ -27,7 +27,7 @@ for (const [label, section, unit] of [
   ["blanks after a name", "data_model", " "], ["a dotted name", "data_model", "x."], ["blanks before", "data_model", " CREATE"],
   ["complete headers without a semicolon", "data_model", "\nCREATE TABLE x ("],
   ["comments never closed", "data_model", " /* CREATE"], ["comments never closed after a word", "data_model", " CREATE TABLE /*"], ["comments of one line", "data_model", " CREATE -- "],
-  ["comments after a name", "data_model", " /* a */"], ["semicolons in comments alone", "data_model", " (a int) -- x;\nCREATE TABLE x"], ["mentions on one line", "data_model", " and no CREATE TYPE and"],
+  ["comments after a name", "data_model", " /* a */"], ["comments after words", "data_model", " and /* a */"], ["comments that hold a declaration", "data_model", " and /* CREATE TABLE x"], ["lines that hold a declaration", "data_model", "\n-- CREATE TABLE x"], ["words after a name", "data_model", " and"], ["semicolons in comments alone", "data_model", " (a int) -- x;\nCREATE TABLE x"], ["mentions on one line", "data_model", " and no CREATE TYPE and"],
   ["backticks", "data_model", " ` `` CREATE TYPE x"], ["statements on one line", "data_model", ";    CREATE TYPE x"],
   ["shared letters", "security_considerations", "shareHASHtokenizatio"], ["capitals", "security_considerations", "SHA"],
   ["ordinary words", "security_considerations", "shared possession, "], ["ordinary words run together", "security_considerations", "handshake"],
