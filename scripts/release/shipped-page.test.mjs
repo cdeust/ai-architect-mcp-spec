@@ -55,9 +55,6 @@ test.each([
   ["an address, a heading, a mail", "[c](https://example.org/x) [d](#install) [e](mailto:a@b.c)"],
   ["a link in a block of code", "```md\n[a](docs/a.md)\n```\n\n    [a](docs/a.md)"],
   ["a link in a span of code", "`[a](docs/a.md)`"],
-  ["a comment that quotes a tag", '<!-- <a href="docs/a.md"> -->'],
-  ["a comment of several lines that quotes a tag", '<!--\n<a href="docs/a.md">\n\n--->'],
-  ["a comment in a sentence that quotes a tag", 'A word <!-- <a href="docs/a.md"> --> and another.'],
   ["a tag without an address", '<p align="center">A word</p>'],
   ["a definition that nothing uses", "[r]: docs/a.md\n[s]: https://example.org/docs/a.md"],
 ])("%s stays as it is, beside a link that is led", (_form, text) => {
@@ -67,12 +64,16 @@ test.each([
 test.each([
   ["an HTML link", 'See <a href="docs/a.md">a</a>.', ['SHIPPED_PAGE_HTML_ADDRESS: <a href="docs/a.md">']],
   ["an HTML picture", '<img alt="a > b" src="docs/p.svg">', ['SHIPPED_PAGE_HTML_ADDRESS: <img alt="a > b" src="docs/p.svg">']],
+  ["a comment in a sentence that quotes a tag", 'A word <!-- <a href="docs/a.md"> --> and another.', ['SHIPPED_PAGE_HTML_ADDRESS: <!-- <a href="docs/a.md"> -->']],
   ...[
+    ["a comment that quotes a tag", '<!-- <a href="docs/a.md"> -->'],
+    ["a comment of several lines that quotes a tag", '<!--\n<a href="docs/a.md">\n\n--->'],
     ["a comment that closes at once", '<!--><img src="x">-->'],
     ["a comment that closes at its first dash", '<!---><img src="x">-->'],
     ["a comment that --!> closes", '<!-- a --!><img src="x">-->'],
     ["a comment that nothing closes", '<!-- <img src="x">'],
     ["a comment too short to close", '<!--\n<img src="x">\n--'],
+    ["a tag before a comment, in the same block", '<p><img src="x"> <!-- a -->'],
     ["a tag after a comment, in the same block", '<!-- a --><img src="x">'],
     ["a tag between two comments", '<!-- a --><img src="x"><!-- b -->'],
     ["a tag whose attributes hold the marks of a comment", '<img alt="<!--" src="docs/p.svg" title="-->">'],
