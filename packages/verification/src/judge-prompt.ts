@@ -220,21 +220,19 @@ function claimBlock(claim: JudgeRequest["claim"]): string[] {
 }
 
 /**
- * How a judge reads the codebase excerpts, when it is given some. Without
- * these rules a claim that names existing code reads as one that "depends on
- * an external factor", and an incomplete list reads as a proof of absence.
- * Code the claim takes for granted and no excerpt shows stays unproven: the
- * drafter then removes the name or says the change creates it. One word,
- * "shown", divides the names between the first rule and the third, whichever
- * excerpt shows them: when the first said "lists or states" and the third
- * "does not show", a judge set aside a file because only the accepted request
- * stated it (architect-os run 52637433064, FR-008 and AC-015).
+ * What a judge does with the existence of a name, when it is given codebase
+ * excerpts. They show a part of the repository, so a judge that rules on the
+ * existence of a file refuses sound claims for what it was not shown. The
+ * sentence was measured on real documents against the rules before it
+ * (CHANGELOG, Unreleased): measure again before changing a word of it.
+ *
+ * Limit: no code checks that a path the document cites exists. One that
+ * nothing in the document or the request contradicts can be accepted. The
+ * sentence must therefore never tell a judge that something else checks it.
  */
 function codebaseRules({ codebase_excerpts }: JudgeRequest["context"]): string[] {
   return codebase_excerpts.length === 0 ? [] : [
-    "- A file, directory or declaration is shown when <codebase_context> lists it or states that it exists, in the observations of the code or in the accepted request: either is enough. One that the request says is absent, or is to be created, is not shown. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
-    "- <codebase_context> is incomplete: that a name is not shown proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file, directory or declaration that is not shown gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
+    "- You see only a part of the repository, so you cannot tell whether a file, a directory, a declaration or a tool that a claim names exists there. Never judge it: that you cannot see a name is no reason to refuse a claim. When the document or the accepted request itself contradicts the existence the claim relies on, that contradiction is a reason to refuse.",
   ];
 }
 

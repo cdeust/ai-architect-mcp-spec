@@ -103,16 +103,12 @@ describe("a judge's context is one data block per kind, and none when empty", ()
     const blocks = '<prd_excerpt>\n"P"\n</prd_excerpt>\n\n<codebase_context>\n["a","b"]\n</codebase_context>\n\n' +
       '<memory_context>\n["m"]\n</memory_context>\n\n';
     expect(prompt).toContain(blocks);
-    // The rules that say how to read the codebase excerpts come with them.
-    // The third is the exact complement of the first: what is shown by either source exists, what is shown by neither is unproven.
-    // A path the request says is absent, or to be created, is mentioned and is not shown.
-    const rules = "- A file, directory or declaration is shown when <codebase_context> lists it or states that it exists, in the observations of the code or in the accepted request: either is enough. " +
-      "One that the request says is absent, or is to be created, is not shown. What is shown exists: relying on it is no reason for INCONCLUSIVE.\n" +
-      "- <codebase_context> is incomplete: that a name is not shown proves nothing, and is no reason for FAIL.\n" +
-      "- A claim that takes for existing a file, directory or declaration that is not shown gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.\n";
-    expect(prompt).toContain(rules);
-    // Without context the prompt is the same, less these blocks and rules, and nothing put in their place.
-    expect(build({ prd_excerpt: "", codebase_excerpts: [], memory_excerpts: [] })).toBe(prompt.replace(blocks, "").replace(rules, ""));
+    // The rule on what a claim takes for existing comes with the codebase excerpts, word for word as its effect was measured (CHANGELOG).
+    // It says that a judge sees a part of the repository, not that something else checks the names: nothing does.
+    const rule = "- You see only a part of the repository, so you cannot tell whether a file, a directory, a declaration or a tool that a claim names exists there. Never judge it: that you cannot see a name is no reason to refuse a claim. When the document or the accepted request itself contradicts the existence the claim relies on, that contradiction is a reason to refuse.\n";
+    expect(prompt).toContain(rule);
+    // Without context the prompt is the same, less these blocks and this rule, and nothing put in their place.
+    expect(build({ prd_excerpt: "", codebase_excerpts: [], memory_excerpts: [] })).toBe(prompt.replace(blocks, "").replace(rule, ""));
   });
 });
 
