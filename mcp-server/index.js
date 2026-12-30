@@ -39949,7 +39949,8 @@ var IF_NEW = sql("(?:IF NOT EXISTS )?");
 var OPENS = String.raw`${BLANK}*\(`;
 var START = sql(String.raw`(?:${OPENS}| AS(?:${OPENS}| (?:SELECT|WITH|VALUES|TABLE|ENUM|RANGE|OBJECT)\b)| PARTITION OF | (?:OF|LIKE|FROM) ${NAME}${BLANK}*(?=[(;])| USING ${NAME}${OPENS}| WITH${OPENS})`);
 var INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPENS}`);
-var DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?<columns>${OPENS})?))`);
+var UNREAD = String.raw`(?=(?:${BLANK}+(?!CREATE\b)${NAME})*${BLANK}*(?!${BLANK})(?:--|\/\*))`;
+var DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\S\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
 var NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
 var MARK_RE = /--[^\n]*|\/\*|'[^'\n]*'|"[^"\n]*"|;/g;
@@ -39997,8 +39998,8 @@ var KIND_OF = { TABLE: "table", TYPE: "type", ENUM: "type", VIEW: "view" };
 function* headers(content) {
   const inCode = within(codeRanges(content));
   for (const { 0: create, index: start, groups } of content.matchAll(DECLARATION_RE)) {
-    const { alone, rest, kind, name: name325, index: index2, on, bare, start: text4, end, columns } = groups;
-    const declares = (text4 ?? on ?? columns) !== void 0 || alone !== void 0 && end !== void 0;
+    const { alone, rest, kind, name: name325, index: index2, on, bare, start: text4, unread, end, columns, hidden } = groups;
+    const declares = (text4 ?? unread ?? on ?? columns ?? hidden) !== void 0 || alone !== void 0 && end !== void 0;
     if (!declares && !inCode(start))
       continue;
     yield {
