@@ -196,6 +196,14 @@
         "mentions": "judge_reply_unreadable" }]
     },
     {
+      "id": "second-reading", "stage": "verify", "title": "A claim accepted, then refused unchanged, read again",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/second-reading.ts", "symbol": "askSecondReading" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/second-reading.test.ts",
+        "title": "is read again on the same document, and the Define is served when the second reading passes",
+        "mentions": "first_readings" }]
+    },
+    {
       "id": "policy-skills", "stage": "verify", "title": "The policies of your organization applied",
       "status": "ready", "practice": "requirements-design", "page": 15,
       "code": [{ "path": "packages/orchestration/src/policy-skills.ts", "symbol": "policyProof" }],

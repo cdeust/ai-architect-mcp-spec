@@ -249,7 +249,7 @@
             "by": "Spec", "title": "Repair what the review refuses",
             "says": "Spec asks you about each finding, then has the document drafted again from your answers. In a hosted run the drafter works from the review alone.",
             "chain": ["Document drafted", "All of it judged", "Document passed"],
-            "back": "A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
+            "back": "A claim accepted before and refused unchanged is read again first. A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
             "code": [
               { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" },
               { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;" }
