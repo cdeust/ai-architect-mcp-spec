@@ -39874,108 +39874,6 @@ var SubagentResponseSchema = external_exports.object({
   duration_ms: external_exports.number().int().nonnegative().optional()
 });
 
-// packages/core/dist/domain/data-model-statements.js
-var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
-var NAME = String.raw`${NAME_PART}(?:\s*\.\s*${NAME_PART})*`;
-var MODIFIERS = String.raw`(?:(?:OR\s+REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED)\s+)*`;
-var IF_NEW = String.raw`(?:IF\s+NOT\s+EXISTS\s+)?`;
-var QUERY = String.raw`\s+AS\s*(?:\(|(?:SELECT|WITH|VALUES|TABLE)\b)`;
-var KINDS = [
-  String.raw`TABLE\s+${IF_NEW}(?<table>${NAME})(?:\s*\(|${QUERY}|\s+PARTITION\s+OF\s|\s+OF\s+${NAME}\s*[(;]|\s+LIKE\s+${NAME}\s*;|\s+USING\s+${NAME}\s*\()`,
-  String.raw`(?:TYPE|ENUM)\s+(?<type>${NAME})(?:\s*[(;]|\s+AS\s*(?:\(|(?:ENUM|RANGE)\b))`,
-  String.raw`INDEX\s+(?:CONCURRENTLY\s+)?${IF_NEW}(?:(?<index>${NAME})\s*\(|(?:(?<named>${NAME})\s+)?ON\s+(?:ONLY\s+)?(?<on>${NAME})\s*(?:USING\s+${NAME}\s*)?\()`,
-  String.raw`VIEW\s+${IF_NEW}(?<view>${NAME})(?:\s*\(|\s+WITH\s*\(|${QUERY})`
-];
-var NAME_PART_RE = new RegExp(NAME_PART, "gu");
-var DECLARATION_RE = new RegExp(String.raw`CREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
-var END_OR_HIDDEN_RE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"|;/g;
-function statementEnd(content, from) {
-  END_OR_HIDDEN_RE.lastIndex = from;
-  for (let found = END_OR_HIDDEN_RE.exec(content); found; found = END_OR_HIDDEN_RE.exec(content)) {
-    if (found[0] === ";")
-      return END_OR_HIDDEN_RE.lastIndex;
-  }
-  return void 0;
-}
-function startsStatement(content, index2) {
-  let before = index2 - 1;
-  while (/[^\S\n]/.test(content[before] ?? ""))
-    before -= 1;
-  return !/[\p{L}\p{N}_,'"‘“«]/u.test(content[before] ?? "");
-}
-var nameParts = (written) => Array.from(written.matchAll(NAME_PART_RE), ([part]) => part.replace(/["\x60[\]]/g, ""));
-function* headers(content) {
-  for (const { 0: header, index: start, groups } of content.matchAll(DECLARATION_RE)) {
-    if (!startsStatement(content, start))
-      continue;
-    const { table: table2, type, view, index: index2, named, on } = groups;
-    const kind = table2 ? "table" : type ? "type" : view ? "view" : "index";
-    yield { kind, parts: nameParts(table2 ?? type ?? view ?? index2 ?? named ?? on), start, headerEnd: start + header.length };
-  }
-}
-function* dataModelStatements(content) {
-  let from = 0;
-  let counter = 0;
-  for (const { parts, start, headerEnd } of headers(content)) {
-    if (start < from)
-      continue;
-    const end = statementEnd(content, headerEnd - 1);
-    if (end === void 0)
-      return;
-    from = end;
-    counter += 1;
-    const name325 = parts.join(".");
-    const id = `DDL-${counter.toString().padStart(2, "0")}-${name325.toUpperCase().replace(/[^\p{L}\p{N}_]+/gu, "_")}`;
-    yield { id, name: name325, start, end: from };
-  }
-}
-function schemaDeclarations(content) {
-  const all = Array.from(headers(content));
-  return all.map(({ kind, parts, start, headerEnd }, at) => {
-    const text4 = content.slice(start, all[at + 1]?.start);
-    return { kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: text4.slice(0, statementEnd(text4, headerEnd - start - 1)) };
-  });
-}
-var statementWords = (text4) => text4.replace(END_OR_HIDDEN_RE, (found) => found === ";" ? ";" : " ");
-var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}\s+ADD\b`, "giu");
-var REFERENCE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}_$])REFERENCES\s+(${NAME})|${END_OR_HIDDEN_RE.source}`, "giu");
-function foreignKeyTables(content) {
-  const altered = Array.from(content.matchAll(ALTERATION_RE), ({ 0: header, index: index2 }) => content.slice(index2, startsStatement(content, index2) ? statementEnd(content, index2 + header.length) : index2));
-  const declared2 = schemaDeclarations(content).flatMap(({ kind, text: text4 }) => kind === "table" ? [text4] : []);
-  return [...declared2, ...altered].flatMap((text4) => Array.from(text4.matchAll(REFERENCE_RE), ([, written]) => written)).flatMap((written) => {
-    const parts = nameParts(written ?? "");
-    return parts.length === 0 ? [] : [{ name: parts.join("."), ownName: parts.at(-1) }];
-  });
-}
-
-// packages/core/dist/domain/security-terms.js
-var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
-var words = (...forms) => forms.flatMap((form) => [form, form[0].toUpperCase() + form.slice(1), form.toUpperCase()]);
-var term = (keyword, forms) => ({ keyword, re: new RegExp(`${EDGE}(?:${forms.join("|")})${EDGE}`, "u") });
-var SECURITY_TERMS = [
-  term("authentication", words("authentications?", "reauthentications?", "preauthentications?")),
-  term("authorization", words("authorizations?", "reauthorizations?", "preauthorizations?")),
-  term("encryption", words("encryptions?", "reencryptions?")),
-  term("secrets", words("secrets", "secretsmanager")),
-  term("PII", [...words("piis?"), "PIIs"]),
-  term("OAuth", [...words("oauth", "xoauth"), "OAuth"]),
-  term("JWT", [...words("jwts?"), "JWTs"]),
-  term("TLS", [...words("tlsv?", "mtlsv?", "dtlsv?"), "D?TLSv"]),
-  term("AES", words("aes")),
-  term("SHA", [...words("shas?", "shasum", "hmacsha"), "SHAs"]),
-  term("hash", words("hash(?:es|ed|ing|ers?|age|\xE9e?s?)?", "rehash(?:es|ed|ing)?", "unhashed")),
-  term("token", words("tokens?", "tokeni[sz](?:e[ds]?|ers?|ing|ation)", "detokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
-  term("session", words("sessions?", "sessionless", "sessionid", "jsessionid"))
-];
-function securityMentions(content) {
-  return SECURITY_TERMS.flatMap(({ keyword, re: re2 }) => {
-    const match = re2.exec(content);
-    return match ? [{ keyword, index: match.index }] : [];
-  }).map(({ keyword, index: index2 }, at) => ({ id: `SEC-${(at + 1).toString().padStart(2, "0")}-${keyword.toUpperCase()}`, keyword, index: index2 }));
-}
-var BY_NAME = new Map(SECURITY_TERMS.map(({ keyword, re: re2 }) => [keyword.toLowerCase(), new RegExp(re2.source, "gu")]));
-var securityTerm = (name325) => BY_NAME.get(name325);
-
 // packages/core/dist/utils/fences.js
 var FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)$/;
 function opensBlock(fence2) {
@@ -39995,6 +39893,240 @@ function fenceReader() {
       open2 = null;
     return "inside";
   };
+}
+
+// packages/core/dist/utils/code-ranges.js
+function codeMarks(runs2) {
+  const closers = /* @__PURE__ */ new Map();
+  const closerOf = runs2.map(() => -1);
+  for (let at = runs2.length - 1; at >= 0; at -= 1) {
+    const { start, end } = runs2[at];
+    closerOf[at] = closers.get(end - start) ?? -1;
+    closers.set(end - start, at);
+  }
+  const marks = [];
+  for (let at = 0; at < runs2.length; at += 1) {
+    const closer = closerOf[at];
+    if (closer === -1)
+      continue;
+    marks.push({ start: runs2[at].start, end: runs2[closer].end });
+    at = closer;
+  }
+  return marks;
+}
+function codeRanges(content) {
+  const place = fenceReader();
+  const ranges = [];
+  let runs2 = [];
+  let start = 0;
+  const endParagraph = () => {
+    ranges.push(...codeMarks(runs2));
+    runs2 = [];
+  };
+  for (const line of content.split("\n")) {
+    const outside = place(line) === "outside";
+    if (!outside || line.trim() === "")
+      endParagraph();
+    if (!outside)
+      ranges.push({ start, end: start + line.length });
+    for (const { 0: run, index: index2 } of outside ? line.matchAll(/`+/g) : []) {
+      runs2.push({ start: start + index2, end: start + index2 + run.length });
+    }
+    start += line.length + 1;
+  }
+  endParagraph();
+  return ranges;
+}
+
+// packages/core/dist/domain/data-model-statements.js
+var BLANK = String.raw`(?:\s|--(?:(?!\bCREATE\b)[^\n])*\n|\/\*(?:(?!\*\/|\bCREATE\b)[\s\S])*\*\/)`;
+var sql = (words) => words.replaceAll(" ", `${BLANK}+`);
+var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
+var nameWith = (blank) => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${NAME_PART})*`;
+var NAME = nameWith(BLANK);
+var MODIFIERS = sql(String.raw`(?:(?:OR REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED) )*`);
+var IF_NEW = sql("(?:IF NOT EXISTS )?");
+var OPENS = String.raw`${BLANK}*\(`;
+var START = sql(String.raw`(?:${OPENS}| AS(?:${OPENS}| (?:SELECT|WITH|VALUES|TABLE|ENUM|RANGE|OBJECT)\b)| PARTITION OF | (?:OF|LIKE|FROM) ${NAME}${BLANK}*(?=[(;])| USING ${NAME}${OPENS}| WITH${OPENS})`);
+var INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPENS}`);
+var DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?<columns>${OPENS})?))`);
+var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\S\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
+var NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
+var MARK_RE = /--[^\n]*|\/\*|'[^'\n]*'|"[^"\n]*"|;/g;
+var HIDDEN = String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"`;
+var HIDDEN_RE = new RegExp(HIDDEN, "g");
+function markReader(content) {
+  const lastClosed = content.lastIndexOf("*/");
+  const none = { start: content.length, end: content.length, ends: false };
+  let mark = none;
+  let since = Infinity;
+  const search = (from) => {
+    MARK_RE.lastIndex = from;
+    for (const { 0: found, index: start } of content.matchAll(MARK_RE)) {
+      if (found !== "/*")
+        return { start, end: start + found.length, ends: found === ";" };
+      if (start + 2 <= lastClosed)
+        return { start, end: content.indexOf("*/", start + 2) + 2, ends: false };
+    }
+    return none;
+  };
+  return (from) => {
+    if (from < since || from > mark.start) {
+      mark = search(from);
+      since = from;
+    }
+    return mark === none ? void 0 : mark;
+  };
+}
+function statementEnd(nextMark, from) {
+  let mark = nextMark(from);
+  while (mark !== void 0 && !mark.ends)
+    mark = nextMark(mark.end);
+  return mark?.end;
+}
+function within(ranges) {
+  let at = 0;
+  return (offset) => {
+    while (at < ranges.length && ranges[at].end <= offset)
+      at += 1;
+    return at < ranges.length && ranges[at].start <= offset;
+  };
+}
+var nameParts = (written) => Array.from(written.matchAll(NAME_PART_RE)).flatMap(([, part]) => part === void 0 ? [] : [part.replace(/["\x60[\]]/g, "")]);
+var KIND_OF = { TABLE: "table", TYPE: "type", ENUM: "type", VIEW: "view" };
+function* headers(content) {
+  const inCode = within(codeRanges(content));
+  for (const { 0: create, index: start, groups } of content.matchAll(DECLARATION_RE)) {
+    const { alone, rest, kind, name: name325, index: index2, on, bare, start: text4, end, columns } = groups;
+    const declares = (text4 ?? on ?? columns) !== void 0 || alone !== void 0 && end !== void 0;
+    if (!declares && !inCode(start))
+      continue;
+    yield {
+      kind: kind === void 0 ? "index" : KIND_OF[kind.toUpperCase()],
+      parts: nameParts(name325 ?? index2 ?? on ?? bare),
+      start,
+      headerEnd: start + create.length + rest.length
+    };
+  }
+}
+function* dataModelStatements(content) {
+  const nextMark = markReader(content);
+  let from = 0;
+  let counter = 0;
+  let ends = true;
+  for (const { parts, start, headerEnd } of headers(content)) {
+    if (start < from)
+      continue;
+    const end = ends ? statementEnd(nextMark, headerEnd) : void 0;
+    ends = end !== void 0;
+    from = end ?? content.indexOf(";", start) + 1;
+    if (from === 0)
+      return;
+    counter += 1;
+    const name325 = parts.join(".");
+    const id = `DDL-${counter.toString().padStart(2, "0")}-${name325.toUpperCase().replace(/[^\p{L}\p{N}_]+/gu, "_")}`;
+    yield { id, name: name325, start, end: from };
+  }
+}
+function schemaDeclarations(content) {
+  const all = Array.from(headers(content));
+  const nextMark = markReader(content);
+  const declarations = [];
+  for (let at = 0; at < all.length; ) {
+    const { kind, parts, start, headerEnd } = all[at];
+    let mark = nextMark(headerEnd);
+    at += 1;
+    while (mark !== void 0 && !mark.ends && mark.start < (all[at]?.start ?? content.length)) {
+      while (at < all.length && all[at].start < mark.end)
+        at += 1;
+      mark = nextMark(mark.end);
+    }
+    const next = all[at]?.start ?? content.length;
+    const end = mark?.ends ? Math.min(mark.end, next) : next;
+    declarations.push({ kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: content.slice(start, end) });
+  }
+  return declarations;
+}
+var statementWords = (text4) => text4.replace(HIDDEN_RE, " ");
+var REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${nameWith(String.raw`\s`)})`;
+var DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
+var OTHER_KEY_RE = new RegExp(String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
+var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${nameWith(String.raw`\s`)}\s+ADD\b`, "giu");
+function alterations(content) {
+  const nextMark = markReader(content);
+  const ranges = [];
+  let end = 0;
+  for (const { 0: header, index: start } of content.matchAll(ALTERATION_RE)) {
+    if (start < end)
+      continue;
+    end = statementEnd(nextMark, start + header.length) ?? content.length;
+    ranges.push({ start, end });
+  }
+  return ranges;
+}
+function foreignKeyTables(content) {
+  const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table");
+  const declared2 = tables.flatMap(({ text: text4 }) => Array.from(text4.matchAll(DECLARED_KEY_RE), ([, written]) => written));
+  const inTable = within(tables.map(({ start, text: text4 }) => ({ start, end: start + text4.length })));
+  const altered = within(alterations(content));
+  const inCode = within(codeRanges(content));
+  const others = Array.from(content.matchAll(OTHER_KEY_RE), ({ 1: written, index: index2 }) => !inTable(index2) && (altered(index2) || inCode(index2)) ? written : void 0);
+  return [...declared2, ...others].flatMap((written) => {
+    const parts = nameParts(written ?? "");
+    return parts.length === 0 ? [] : [{ name: parts.join("."), ownName: parts.at(-1) }];
+  });
+}
+
+// packages/core/dist/domain/security-terms.js
+var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
+var OTHER_CAPITALS = { k: "\u212A", i: "\u0130" };
+var anyCase = (letters) => Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${OTHER_CAPITALS[letter] ?? ""}]`).join("");
+function term(keyword, ordinary = "") {
+  const letters = keyword.toLowerCase();
+  const holders = ordinary.split(/\s+/).filter(Boolean).map((word) => {
+    const at = word.indexOf(letters);
+    return `(?<=${EDGE}${anyCase(word.slice(0, at))})${anyCase(word.slice(at))}${EDGE}`;
+  });
+  const written = anyCase(letters);
+  return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
+}
+var SECURITY_TERMS = [
+  term("authentication"),
+  term("authorization"),
+  term("encryption"),
+  term("secrets"),
+  term("PII"),
+  term("OAuth", "coauthor coauthors coauthored coauthoring coauthorship"),
+  term("JWT"),
+  term("TLS"),
+  term("AES", `
+    caesar caesars caesarean caesarian caesium caesura aesthete aesthetes aesthetic aesthetics aesthetical aesthetically aestheticism
+    anaesthesia maestro maestros`),
+  term("SHA", `
+    share shares shared sharing sharer sharers shareable shareholder shareholders unshare unshares unshared unsharing
+    shall shallow shallower shallowest shallowly shallowness
+    shape shapes shaped shaping shapeless shapely reshape reshapes reshaped reshaping
+    shadow shadows shadowed shadowing shadowy overshadow overshadows overshadowed overshadowing foreshadow foreshadows foreshadowed foreshadowing
+    shade shades shaded shading shader shaders shard shards sharded sharding
+    sharp sharper sharpest sharply sharpness sharpen sharpens sharpened sharpening
+    shaft shafts shaken shaking shaky handshake handshakes handshaking
+    shabby shack shackle shackles shackled shame shamed shameful shameless shave shaved shaving
+    marshal marshals marshaled marshaling marshalled marshalling mishap mishaps mishandle mishandles mishandled mishandling
+    distinguishable indistinguishable extinguishable publishable perishable punishable washable establishable accomplishable finishable
+    shannon`),
+  term("hash", "hashish"),
+  term("token", "betoken betokens betokened betokening foretoken foretokens"),
+  term("session", `
+    possession possessions possessional obsession obsessions obsessional dispossession prepossession repossession repossessions
+    supersession intersession`)
+];
+var BY_NAME = new Map(SECURITY_TERMS.map(({ keyword, pattern }) => [keyword.toLowerCase(), new RegExp(pattern, "gu")]));
+var securityTerm = (name325) => BY_NAME.get(name325);
+function securityMentions(content) {
+  return SECURITY_TERMS.flatMap(({ keyword }) => {
+    const [first] = content.matchAll(securityTerm(keyword.toLowerCase()));
+    return first ? [{ keyword, index: first.index }] : [];
+  }).map(({ keyword, index: index2 }, at) => ({ id: `SEC-${(at + 1).toString().padStart(2, "0")}-${keyword.toUpperCase()}`, keyword, index: index2 }));
 }
 
 // packages/core/dist/utils/json-extract.js
@@ -43864,7 +43996,7 @@ function runEnd(name325, i2, inClass) {
   return end;
 }
 function identifierWords(name325) {
-  const words2 = [];
+  const words = [];
   let i2 = 0;
   while (i2 !== name325.length) {
     const start = i2;
@@ -43877,9 +44009,9 @@ function identifierWords(name325) {
     if (inClass === isUpper && isLower(name325.charCodeAt(i2))) {
       i2 = i2 - start > 1 ? i2 - 1 : runEnd(name325, i2, isLower);
     }
-    words2.push(name325.slice(start, i2));
+    words.push(name325.slice(start, i2));
   }
-  return words2;
+  return words;
 }
 var TEST_WORDS = /* @__PURE__ */ new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
 function isTestName(name325) {
@@ -44189,7 +44321,6 @@ function extractClaimSpansFromDocument(sections) {
 var MECHANICAL_ELIGIBLE_CLAIM_TYPES = /* @__PURE__ */ new Set([
   "acceptance_criteria_completeness",
   "test_coverage",
-  "data_model",
   "story_point_arithmetic",
   "performance"
 ]);
@@ -44213,16 +44344,7 @@ var MECHANICAL_METHOD_MARKERS = [
   /\baucune occurrence\b/i,
   /\bcheck ?sum\b|\bsha256\b/i
 ];
-function ownWords({ claim_type, evidence: evidence2, claim_id }) {
-  switch (claim_type) {
-    case "acceptance_criteria_completeness":
-      return acceptanceProseEvidence(evidence2, claim_id);
-    case "data_model":
-      return [evidence2];
-    default:
-      return [];
-  }
-}
+var ownWords = ({ claim_type, evidence: evidence2, claim_id }) => claim_type === "acceptance_criteria_completeness" ? acceptanceProseEvidence(evidence2, claim_id) : [];
 function classifyClaimTier(claim2) {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
     return "subjective";
@@ -46804,11 +46926,11 @@ function extractTypeName(line) {
     "object",
     "record"
   ];
-  const words2 = line.split(/\s+/).filter((w) => w.length > 0);
-  for (let i2 = 0; i2 < words2.length; i2++) {
-    const clean = words2[i2].toLowerCase().replace(/[^\w]/g, "");
-    if (typeKeywords.includes(clean) && i2 + 1 < words2.length) {
-      return words2[i2 + 1].replace(/[^\w]/g, "");
+  const words = line.split(/\s+/).filter((w) => w.length > 0);
+  for (let i2 = 0; i2 < words.length; i2++) {
+    const clean = words[i2].toLowerCase().replace(/[^\w]/g, "");
+    if (typeKeywords.includes(clean) && i2 + 1 < words.length) {
+      return words[i2 + 1].replace(/[^\w]/g, "");
     }
   }
   return "Unknown";
@@ -53291,11 +53413,11 @@ function checkACNumbering(content, sectionType) {
 function checkFRTraceability(content, sectionType) {
   const ID_WORD = /\bID\b/i;
   const isTableRow2 = (line) => line.trimStart().startsWith("|");
-  const hasHeaderWith = (words2) => content.split("\n").some((line) => {
+  const hasHeaderWith = (words) => content.split("\n").some((line) => {
     if (!isTableRow2(line) || !ID_WORD.test(line))
       return false;
     const lower = line.toLowerCase();
-    return words2.some((w) => lower.includes(w));
+    return words.some((w) => lower.includes(w));
   });
   if (!hasHeaderWith(["requirement", "description"]))
     return [];
@@ -63417,19 +63539,19 @@ function openRevision(state) {
     current_step: "section_generation"
   };
 }
-function answerTurn(state, finding, words2) {
+function answerTurn(state, finding, words) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   return {
     round: (state.clarifications.at(-1)?.round ?? 0) + 1,
     question: `Review finding on ${findingText(finding)}`,
-    answer: words2,
+    answer: words,
     asked_at: now,
     answered_at: now
   };
 }
-function settleFinding(state, { round: round3, index: index2 }, words2) {
+function settleFinding(state, { round: round3, index: index2 }, words) {
   const finding = round3.findings[index2];
-  const resolution = words2 === void 0 ? { by: "drafter" } : { by: "operator", clarification: state.clarifications.length };
+  const resolution = words === void 0 ? { by: "drafter" } : { by: "operator", clarification: state.clarifications.length };
   const settled2 = {
     ...round3,
     findings: round3.findings.map((each, at) => at === index2 ? { ...each, resolution } : each)
@@ -63438,7 +63560,7 @@ function settleFinding(state, { round: round3, index: index2 }, words2) {
   const next = {
     ...state,
     unmatched_answers,
-    clarifications: words2 === void 0 ? state.clarifications : [...state.clarifications, answerTurn(state, finding, words2)],
+    clarifications: words === void 0 ? state.clarifications : [...state.clarifications, answerTurn(state, finding, words)],
     define_revision: { rounds: [...state.define_revision.rounds.slice(0, -1), settled2] }
   };
   return settled2.findings.every((each) => each.resolution !== void 0) ? openRevision(next) : next;
@@ -63516,12 +63638,12 @@ function reviseOrFinish(state, postSpecs, result) {
   const question = findingQuestion(state, open2);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id)
     return { state, action: question };
-  const words2 = operatorWords(result);
-  if (words2 !== void 0 && "text" in words2)
-    return revise(state, settleFinding(state, open2, words2.text), postSpecs);
-  const asked = words2 === void 0 ? question : { ...question, description: `${question.description}
+  const words = operatorWords(result);
+  if (words !== void 0 && "text" in words)
+    return revise(state, settleFinding(state, open2, words.text), postSpecs);
+  const asked = words === void 0 ? question : { ...question, description: `${question.description}
 
-${words2.refused}` };
+${words.refused}` };
   return answerOptionQuestion(state, asked, FINDING_OPTIONS, result, (answered, label) => label === STOP_REVISION ? finish(stopRevision(answered), postSpecs) : revise(answered, settleFinding(answered, open2), postSpecs), STOP_REVISION);
 }
 function finishAutomatic(state, result, dispatched, receipts) {
@@ -103502,18 +103624,18 @@ var dependencies289 = ["typed", "parse", "ConstantNode", "FunctionNode", "Operat
 var createResolve = /* @__PURE__ */ factory(name289, dependencies289, (_ref) => {
   var typed3 = _ref.typed, parse6 = _ref.parse, ConstantNode2 = _ref.ConstantNode, FunctionNode2 = _ref.FunctionNode, OperatorNode2 = _ref.OperatorNode, ParenthesisNode2 = _ref.ParenthesisNode;
   function _resolve(node2, scope2) {
-    var within = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : /* @__PURE__ */ new Set();
+    var within2 = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : /* @__PURE__ */ new Set();
     if (!scope2) {
       return node2;
     }
     if (isSymbolNode(node2)) {
-      if (within.has(node2.name)) {
-        var variables = Array.from(within).join(", ");
+      if (within2.has(node2.name)) {
+        var variables = Array.from(within2).join(", ");
         throw new ReferenceError("recursive loop of variable definitions among {".concat(variables, "}"));
       }
       var value = scope2.get(node2.name);
       if (isNode(value)) {
-        var nextWithin = new Set(within);
+        var nextWithin = new Set(within2);
         nextWithin.add(node2.name);
         return _resolve(value, scope2, nextWithin);
       } else if (typeof value === "number") {
@@ -103525,18 +103647,18 @@ var createResolve = /* @__PURE__ */ factory(name289, dependencies289, (_ref) => 
       }
     } else if (isOperatorNode(node2)) {
       var args = node2.args.map(function(arg2) {
-        return _resolve(arg2, scope2, within);
+        return _resolve(arg2, scope2, within2);
       });
       return new OperatorNode2(node2.op, node2.fn, args, node2.implicit);
     } else if (isParenthesisNode(node2)) {
-      return new ParenthesisNode2(_resolve(node2.content, scope2, within));
+      return new ParenthesisNode2(_resolve(node2.content, scope2, within2));
     } else if (isFunctionNode(node2)) {
       var _args = node2.args.map(function(arg2) {
-        return _resolve(arg2, scope2, within);
+        return _resolve(arg2, scope2, within2);
       });
       return new FunctionNode2(node2.name, _args);
     }
-    return node2.map((child) => _resolve(child, scope2, within));
+    return node2.map((child) => _resolve(child, scope2, within2));
   }
   return typed3("resolve", {
     Node: _resolve,
