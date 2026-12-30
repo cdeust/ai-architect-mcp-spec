@@ -4,6 +4,7 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { isCriticalRule, scorePenalty } from "@prd-gen/core";
+import { readLexicon } from "./lexicon.js";
 
 /**
  * How much of a text a violation quotes.
@@ -58,8 +59,7 @@ export function findAbsenceViolation(
   sectionType: SectionType,
   message: string,
 ): HardOutputRuleViolation[] {
-  const lowered = content.toLowerCase();
-  const signalCount = signals.filter((s) => lowered.includes(s)).length;
+  const signalCount = signals.filter(readLexicon(content).holds).length;
 
   if (signalCount < threshold) {
     return [makeAdvisoryViolation(rule, sectionType, message)];

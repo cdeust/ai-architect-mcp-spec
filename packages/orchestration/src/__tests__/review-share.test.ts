@@ -11,12 +11,12 @@ import { claimIdsInJudgePrompt } from "@prd-gen/verification";
 import { describe, expect, it } from "vitest";
 import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
-import { newPipelineState, plannedSections, SectionStatusSchema, step, type PipelineState, type SectionStatus } from "../index.js";
+import { newPipelineState, plannedSections, SectionStatusSchema, step, type NextAction, type PipelineState, type SectionStatus } from "../index.js";
 import { planJudges } from "../handlers/self-check-dispatch.js";
 import { CLAIM_PROBES, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
-import { MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
-import { drive, hostedState } from "./hosted-define-fixture.js";
+import { largestActionChars, MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
+import { batches, DOCUMENT, DRAFT, drive, hostedState, isBatch, JUDGES, pass } from "./hosted-define-fixture.js";
 import { FEATURE, mostThat, planning, refused, revising } from "./planning-share-fixture.js";
 
 /** A request that takes what an action may hold more than a reply: what it leaves is less than a reply, so the actions alone bound the sections. */
@@ -135,27 +135,36 @@ describe("sectionShare", () => {
   });
 });
 
-/** The size of the action that asks the judge of `claim` about it alone, under the ids of a retry, and that of the scope review. */
+/** The size of the action that asks the judge of `claim` about it alone, under the longest ids: the retry of its third reading. */
 function reviewed(state: PipelineState, criteria: string, claim: string) {
   const sections = state.sections.map((section) => ({ ...section, status: "passed" as const, content: section.content ?? criteria }));
-  const judging: PipelineState = { ...state, sections, semantic_review_requested: undefined, current_step: "self_check" };
-  const { state: asked, action } = step({ state: judging });
-  if (action.kind !== "spawn_subagents") throw new Error(`Expected the judges, got ${action.kind}`);
+  let at = step({ state: { ...state, sections, semantic_review_requested: undefined, current_step: "self_check" } });
+  const document = asks(at.action).batch_id;
   let sessions = 0;
-  const { action: again } = step({ state: asked, dispatched: action, result: {
-    kind: "subagent_batch_result", batch_id: action.batch_id,
-    responses: action.invocations.map(({ invocation_id, model_route, prompt }) => ({
-      invocation_id, model_receipt: { ...model_route!, session_id: `share-${sessions++}` },
-      raw_text: JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== claim)
-        .map((claim_id) => ({ claim_id, verdict: "PASS", rationale: "Checked.", caveats: [], confidence: 1 }))),
-    })),
-  } });
-  return JSON.stringify(again).length;
+  // Its judge refuses the claim, accepts it when it is asked again, then says nothing of it in the reading that decides.
+  for (const verdict of ["FAIL", "PASS", undefined]) {
+    const { batch_id, invocations } = asks(at.action);
+    at = step({ state: at.state, dispatched: at.action, result: {
+      kind: "subagent_batch_result", batch_id,
+      responses: invocations.map(({ invocation_id, model_route, prompt }) => ({
+        invocation_id, model_receipt: { ...model_route!, session_id: `share-${sessions++}` },
+        raw_text: JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== claim || verdict)
+          .map((claim_id) => ({ claim_id, verdict: claim_id === claim ? verdict : "PASS", rationale: "Checked.", caveats: [], confidence: 1 }))),
+      })),
+    } });
+  }
+  expect(asks(at.action).batch_id).toBe(document + "_reading_3_retry_1");
+  return JSON.stringify(at.action).length;
+}
+
+function asks(action: NextAction) {
+  if (action.kind !== "spawn_subagents") throw new Error(`Expected the judges, got ${action.kind}`);
+  return action;
 }
 
 describe("the room of the judges of a planning run", () => {
   const FR = "- FR-001: Map entries add their keys.";
-  const AC = "- AC-001: a truthy entry adds its key (FR-001).\n\n\n";
+  const AC = "- AC-001: a truthy entry adds its key (FR-001).\n\n### Notes\n\n";
 
   it("is reserved with that of the drafter who revises, beside that of the scope review, and only in a planning run", () => {
     const state = planning();
@@ -191,15 +200,15 @@ describe("the room of the judges of a planning run", () => {
     }));
     const less = (longer: PipelineState, shorter: PipelineState) => sectionShare(shorter, "requirements")! - sectionShare(longer, "requirements")!;
     // A section to draft again, its claim's text and its evidence: a third of what the judges' room loses: to the symbol alone, then to the two excerpts around it.
-    expect(less(hosted("s".repeat(321)), hosted("s"))).toBe(107);
+    expect(less(hosted("s".repeat(322)), hosted("s"))).toBe(107);
     expect(less(hosted("s"), refused(planning()))).toBeGreaterThan(100);
   });
 
   it("holds a draft to what its own claims take: exact, one character more does not fit", () => {
     // The requirements take what an action may hold more than a reply, so the judges' action bounds the criteria, not their own reply.
-    const state = revising(FR + "\n\n\n" + "a".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS));
+    const state = revising(FR + "\n\n### Notes\n\n" + "a".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS));
     const share = sectionShare(state, "acceptance_criteria")!;
-    // The criterion's evidence ends two lines after it, so the text that follows costs the document alone.
+    // The criterion's evidence ends at the heading after it, so the text that follows costs the document alone.
     const text = (size: number) => AC + "a".repeat(size - reviewChars(AC));
     let size = share;
     while (sectionOverrun(state, "acceptance_criteria", text(size)) === 0) size += 1_000;
@@ -226,7 +235,7 @@ describe("the room of the judges of a planning run", () => {
     const full = FR + "a".repeat(share - reviewChars(FR));
     expect(sectionOverrun(state, "requirements", full)).toBe(0);
     // Two short claims leave the rest of the section to the document: it may pass its share, until the criteria lose theirs.
-    const long = (size: number) => FR + "\n\n\n" + "a".repeat(size - reviewChars(FR + "\n\n\n"));
+    const long = (size: number) => FR + "\n\n### Notes\n\n" + "a".repeat(size - reviewChars(FR + "\n\n### Notes\n\n"));
     const over = sectionOverrun(state, "requirements", long(2 * share));
     expect(over).toBeGreaterThan(0);
     const most = 2 * share - over;
@@ -239,7 +248,7 @@ describe("the room of the judges of a planning run", () => {
   it("counts a costly claim already drafted against the sections after it", () => {
     const share = sectionShare(planning(), "requirements")!;
     const one = FR + "a".repeat(2 * share - reviewChars(FR));
-    const spread = FR + "\n\n\n" + "a".repeat(2 * share - reviewChars(FR + "\n\n\n"));
+    const spread = FR + "\n\n### Notes\n\n" + "a".repeat(2 * share - reviewChars(FR + "\n\n### Notes\n\n"));
     const text = (size: number) => AC + "a".repeat(size - reviewChars(AC));
     const over = (requirements: string) => sectionOverrun(revising(requirements), "acceptance_criteria", text(MODEL_REPLY_MAX_CHARS));
     expect(over(one) - over(spread)).toBeGreaterThan(share);
@@ -397,5 +406,59 @@ describe("the drafter is told its share", () => {
     const state = standard(() => undefined);
     expect(drafting(state)).toContain(`This section may take at most ${sectionShare(state, "overview")} characters of that`);
     expect(drafting(standard(() => undefined, false))).not.toContain("<length>");
+  });
+});
+
+describe("a hosted Define whose observations leave no room", () => {
+  const symbols = (length: number) => ({
+    commit: "a".repeat(40), tree: "b".repeat(40), producer: { version: "0.17.0", binary_sha256: "c".repeat(64) },
+    graph_stats: { nodes: 1, edges: 1, communities: 1, processes: 0 },
+    matched_symbols: Array.from({ length }, (_, i) => ({ qualified_name: `src/a${i}.ts::read`, file_path: `src/a${i}.ts`, match_mode: "exact_name" as const })),
+    matched_paths: Array.from({ length }, (_, i) => `src/a${i}.ts`),
+  });
+
+  it("is drafted and judged with more matches than the packet once took", () => {
+    const { action, actions } = drive(hostedState({ define_grounding_v1: symbols(100) }));
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect(JSON.stringify(actions.filter(({ kind }) => kind === "spawn_subagents"))).toContain("src/a99.ts::read");
+  });
+
+  it("has room for all that follows its first draft, when it passes with the most matches it can hold", () => {
+    // Two revisions, then a third reading whose first reply cannot be read: the longest actions of a run.
+    const run = (matches: number, stop?: (action: NextAction) => boolean) => {
+      let revision = 0;
+      const readings = new Map<number, number>();
+      return drive(hostedState({ define_grounding_v1: symbols(matches) }), {
+        draft: (section, _state, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>")
+          ? DOCUMENT.acceptance_criteria!.replace("any publication", `any publication, attempt ${++revision}`) : undefined,
+        judge: ({ prompt }) => {
+          const asked = claimIdsInJudgePrompt(prompt);
+          if (!asked.includes("AC-002")) return JSON.stringify(asked.map(pass));
+          const reading = (readings.get(revision) ?? 0) + 1;
+          readings.set(revision, reading);
+          if (revision === 2 && reading === 3) return "?";
+          // The first two documents are refused by two readings, the last by its first reading alone.
+          const refused = revision < 2 ? reading <= 2 : reading === 1;
+          return JSON.stringify(asked.map((claim) => claim === "AC-002" && refused ? { ...pass(claim), verdict: "FAIL" } : pass(claim)));
+        },
+      }, stop);
+    };
+    const passes = ({ action }: ReturnType<typeof run>) => action.kind === "done" && action.outcome.status === "passed";
+    // Only a run that starts can pass, and starting costs far less than a whole run: the search is on the starts.
+    let most = mostThat((matches) => run(matches, isBatch(DRAFT)).action.kind !== "failed");
+    let last = run(most);
+    while (most > 0 && !passes(last)) last = run(--most);
+    expect(passes(last)).toBe(true);
+    expect(batches(last.actions, JUDGES).at(-1)!.batch_id).toMatch(/_reading_3_retry_1$/);
+    const largest = Math.max(...batches(last.actions, "").map(largestActionChars));
+    expect(largest).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
+    // The packet, and nothing smaller, is what stopped it there.
+    expect(largest).toBeGreaterThan(0.98 * MODEL_ACTION_MAX_CHARS);
+  });
+
+  it("stops by name on what one model action holds, before a draft is paid for", () => {
+    const { action, actions } = drive(hostedState({ define_grounding_v1: symbols(5_000) }));
+    expect(action).toMatchObject({ kind: "failed", reason: NO_REVIEW_SHARE });
+    expect(actions.some(({ kind }) => kind === "spawn_subagents")).toBe(false);
   });
 });

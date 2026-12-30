@@ -33,7 +33,7 @@ interface Host {
   readonly reason?: string;
 }
 
-/** A run with `policies` such policies, whose judges refuse, in the round of its place, each criterion of `refused`. */
+/** A run with `policies` such policies, whose judges refuse, in the review of its place and in each of its readings, each criterion of `refused`. */
 function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: string) => boolean>, { planning = {}, careless, reason = REASON }: Host = {}) {
   const names = Array.from({ length: policies }, (_, n) => `policy-${n}`);
   const drafts = new Map<string, string>();
@@ -48,8 +48,8 @@ function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: st
       drafts.set(section, text);
       return text;
     },
-    judge: ({ prompt }, round) => JSON.stringify(claimIdsInJudgePrompt(prompt)
-      .map((claim) => refused[round]?.(claim) ? { ...pass(claim), verdict: "FAIL", rationale: reason } : pass(claim))),
+    judge: ({ prompt }, _batch, { define_revision }) => JSON.stringify(claimIdsInJudgePrompt(prompt)
+      .map((claim) => refused[define_revision?.rounds.length ?? 0]?.(claim) ? { ...pass(claim), verdict: "FAIL", rationale: reason } : pass(claim))),
   });
   return { ...run, prompts };
 }
@@ -174,6 +174,7 @@ describe("a review whose findings do not fit the draft that answers them", () =>
     expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
     expect(reasonsOf(state).filter((reason) => TOO_LARGE.test(reason))).toEqual([]);
     expect(state.define_revision!.rounds).toHaveLength(HOSTED_REVISIONS + 1);
-    expect(batches(actions, JUDGES)).toHaveLength(HOSTED_REVISIONS + 1);
+    // Each review refuses criteria, so it reads them twice.
+    expect(batches(actions, JUDGES)).toHaveLength(2 * (HOSTED_REVISIONS + 1));
   });
 });

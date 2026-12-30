@@ -4,6 +4,7 @@
     "attempts": { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS" },
     "reply_retries": { "path": "packages/orchestration/src/types/state/verification-plan.ts", "symbol": "REVIEW_REPLY_RETRIES" },
     "hosted_revisions": { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS" },
+    "refusal_readings": { "path": "packages/orchestration/src/types/state/verification-plan.ts", "symbol": "REFUSAL_READINGS" },
     "plan_revisions": { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS" }
   },
   "architecture": {
@@ -249,7 +250,7 @@
             "by": "Spec", "title": "Repair what the review refuses",
             "says": "Spec asks you about each finding, then has the document drafted again from your answers. In a hosted run the drafter works from the review alone.",
             "chain": ["Document drafted", "All of it judged", "Document passed"],
-            "back": "A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
+            "back": "A refused claim is read again first: the majority of at most {refusal_readings} readings decides. A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
             "code": [
               { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" },
               { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;" }

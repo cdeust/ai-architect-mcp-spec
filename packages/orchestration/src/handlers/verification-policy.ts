@@ -124,6 +124,13 @@ export function evaluatePolicy(
   };
 }
 
+/** The claims the policy of the run refuses: blocking verdicts, then the cross-model disagreements it asks about. */
+export function refusedClaims(state: PipelineState, verification: VerificationSummary): ReadonlySet<string> {
+  const config = resolveVerificationPolicy(state.verification_policy);
+  const policy = evaluatePolicy(verification, config);
+  return new Set([...policy.blocking_claims, ...(config.on_cross_model_disagreement === "ask" ? policy.disagreements : [])]);
+}
+
 /** What a check that failed says, none when it did not. One that only warns says so: it does not explain the status. */
 function reasonFor({ fails, demand }: PolicyCheck, message: string): readonly string[] {
   if (!fails) return [];

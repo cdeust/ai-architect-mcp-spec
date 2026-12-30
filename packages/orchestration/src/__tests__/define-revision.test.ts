@@ -214,7 +214,7 @@ const DESCRIPTION = [
   "",
   "Answer in your own words with a decision, or with a fact the draft cannot see, in at most 1000 characters: " +
     "it is recorded as your answer to this finding. Or choose \"Repair from the review\" or \"Stop\". " +
-    "When every finding has its answer, each section is drafted again, the claims the review accepted are kept as they are, " +
+    "When every finding has its answer, each section is drafted again, the claims the review accepted are kept as they are unless nested with a refused text, " +
     "and the whole Define is judged again. No answer passes a Define.",
 ].join("\n");
 const OPTIONS = [
@@ -679,10 +679,13 @@ describe("the revision of a refused Define", () => {
       expect(judging.invocations.map(({ invocation_id }) => invocation_id))
         .toEqual([`self_check_judge_0000_${documents[index]}`, `self_check_judge_0001_${documents[index]}`]);
     }
+    // The refusal of the first document was confirmed by a second reading of it.
+    const confirmed = at.actions.filter(isJudgeBatch).map(batch)[1]!;
+    expect(confirmed.batch_id).toBe(`${first.batch_id}_reading_2`);
     const judges = end.state.model_receipts!.filter(({ invocation_id }) => invocation_id.startsWith("self_check_judge_"));
     expect(judges.map(({ invocation_id, model }) => [invocation_id, model])).toEqual(
-      [...first.invocations, ...second.invocations].map(({ invocation_id }) => [invocation_id, reviewer.model]));
-    expect(new Set(judges.map(({ session_id }) => session_id)).size).toBe(4);
+      [...first.invocations, ...confirmed.invocations, ...second.invocations].map(({ invocation_id }) => [invocation_id, reviewer.model]));
+    expect(new Set(judges.map(({ session_id }) => session_id)).size).toBe(5);
   });
 
   it("names another judge batch when a review is asked again of the same words, which an operator's answer allows", () => {

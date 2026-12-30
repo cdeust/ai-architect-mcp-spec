@@ -10,21 +10,65 @@ describe("hosted Define observations", () => {
     graph_stats: { nodes: 42, edges: 21, communities: 2, processes: 1 },
     matched_symbols: [symbol],
   };
-  it("admits distinct matches at exactly 8 KiB of UTF-8 JSON and refuses one more byte", () => {
-    // Nine distinct symbols, each with a multibyte name in the same file. Fill the
-    // remaining bytes with ASCII so the two packets differ by a single byte.
-    const symbols = Array.from({ length: 9 }, (_, i) => ({ ...symbol, qualified_name: "界".repeat(260) + i }));
-    const bounded = { ...packet, matched_symbols: symbols };
-    const limit = 8 * 1024;
-    const remaining = limit - Buffer.byteLength(JSON.stringify(bounded));
-    symbols.forEach((match, index) => {
-      match.qualified_name += "x".repeat(Math.floor(remaining / symbols.length) + Number(index < remaining % symbols.length));
-    });
-    expect(Buffer.byteLength(JSON.stringify(bounded))).toBe(limit);
-    expect(DefineGroundingSchema.parse(bounded)).toEqual(bounded);
-    symbols[0]!.qualified_name += "x";
-    expect(Buffer.byteLength(JSON.stringify(bounded))).toBe(limit + 1);
-    expect(DefineGroundingSchema.safeParse(bounded).success).toBe(false);
+  it("takes every match and every path of a large request, whatever their number and their length", () => {
+    const large = {
+      ...packet,
+      matched_symbols: Array.from({ length: 500 }, (_, i) => ({ ...symbol, qualified_name: "界".repeat(500) + i, file_path: "src/" + "d/".repeat(300) + i })),
+      matched_paths: Array.from({ length: 5_000 }, (_, i) => `src/${"d/".repeat(300)}${i}.ts`),
+    };
+    expect(DefineGroundingSchema.parse(large)).toEqual(large);
+  });
+
+  it("takes a producer version of any length, in a Define packet and in impact evidence", () => {
+    const version = "0.17.0+" + "é".repeat(5_000);
+    const define = { ...packet, producer: { ...packet.producer, version } };
+    expect(DefineGroundingSchema.parse(define)).toEqual(define);
+    const input = fixture("src/billing.ts");
+    const produced = { ...input.evidence, producer: { ...input.evidence.producer, version: version.slice(0, 1_000) } };
+    expect(ImpactEvidenceInputSchema.safeParse({ ...input, evidence: produced }).success).toBe(true);
+    for (const empty of ["", 1]) expect(DefineGroundingSchema.safeParse({ ...packet, producer: { ...packet.producer, version: empty } }).success).toBe(false);
+  });
+
+  it("takes as the digest of the producer 64 hexadecimal digits and nothing around them, in both packets", () => {
+    const input = fixture("src/billing.ts");
+    const taken = (binary_sha256: string) => [
+      DefineGroundingSchema.safeParse({ ...packet, producer: { ...packet.producer, binary_sha256 } }).success,
+      ImpactEvidenceInputSchema.safeParse({ ...input, evidence: { ...input.evidence, producer: { ...input.evidence.producer, binary_sha256 } } }).success,
+    ];
+    const digest = "0123456789abcdef".repeat(4);
+    expect(taken(digest)).toEqual([true, true]);
+    for (const wrong of ["f" + digest, digest + "f", "sha256:" + digest, digest + "\n", digest.slice(1), digest.toUpperCase(), ""])
+      expect(taken(wrong), JSON.stringify(wrong)).toEqual([false, false]);
+  });
+
+  it("keeps the bytes and the digests of a packet without paths as they were before it could hold them", () => {
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    const value = DefineGroundingSchema.parse(packet);
+    expect(JSON.stringify(value)).toBe(JSON.stringify(packet));
+    // Read from the version before matched_paths (d6368bf1).
+    expect(groundingProof(value)).toEqual({ define_grounding_sha256: "5b4e236a153c288589c96154ea4fcc2a74427f6199d69ecc41b845d63317c1c3" });
+    expect(sha(groundingDraft(value))).toBe("a73289fe5dc441c7d8f725ac00db824c975f8c657b8ac70d0ca7e01e2f1a9be5");
+    expect(sha(JSON.stringify(groundingExcerpts("Add a total to the bill.", value)))).toBe("762893d86b29508a53056e36b8c781b6ba49edf96caaee63bc025057bc32ad6d");
+  });
+
+  it("carries the paths Codebase proved, last, to the drafter, the judges and the digest", () => {
+    // A directory ends with a slash, as prepare_prd_input writes it (Codebase 0.17.0, tests/intent_selection.rs).
+    const proven = { ...packet, matched_paths: ["features/steps/", "cucumber.mjs", "docs/équipe.md"] };
+    const value = DefineGroundingSchema.parse({ matched_paths: proven.matched_paths, ...packet });
+    const bytes = JSON.stringify(proven);
+    expect(JSON.stringify(value)).toBe(bytes);
+    expect(groundingProof(value)).toEqual({ define_grounding_sha256: createHash("sha256").update(bytes).digest("hex") });
+    expect(groundingDraft(value)).toContain(bytes);
+    expect(groundingExcerpts("Add a total to the bill.", value)[0]).toBe(`{"define_grounding_v1":${bytes}}`);
+    expect(DefineGroundingSchema.parse({ ...packet, matched_paths: [] }).matched_paths).toEqual([]);
+  });
+
+  it.each([
+    ["given twice", ["src/a.ts", "src/a.ts"]], ["empty", [""]], ["the root", ["/"]], ["absolute", ["/src/a.ts"]], ["outside", ["../a.ts"]],
+    ["on a drive", ["C:/a.ts"]], ["with a backslash", ["src\\a.ts"]], ["with an empty part", ["src//a.ts"]], ["with two slashes at its end", ["src//"]],
+    ["here", ["./"]], ["inside .git", [".git/"]], ["with an unseen character", ["src/a\u200b.ts"]], ["with half a character", ["src/\ud800.ts"]], ["not a text", [1]],
+  ])("refuses a path %s", (_name, matched_paths) => {
+    expect(DefineGroundingSchema.safeParse({ ...packet, matched_paths }).success).toBe(false);
   });
 
   it("leaves a draft, its proof and what the judges read untouched when no observations were supplied", () => {
@@ -43,9 +87,9 @@ describe("hosted Define observations", () => {
     { matched_symbols: [symbol, symbol] },
     { matched_symbols: [{ ...symbol, match_mode: "lexical" }] },
     { matched_symbols: [{ ...symbol, file_path: "../outside" }] },
-    { matched_symbols: Array.from({ length: 33 }, (_, i) => ({ ...symbol, qualified_name: String(i) })) },
-    { matched_symbols: Array.from({ length: 10 }, (_, i) => ({ ...symbol, qualified_name: "界".repeat(300) + i })) },
-  ])("rejects malformed or oversized evidence %#", delta => {
+    { matched_symbols: [{ ...symbol, file_path: "src/" }] },
+    { matched_symbols: [{ ...symbol, qualified_name: "" }] },
+  ])("rejects malformed evidence %#", delta => {
     expect(DefineGroundingSchema.safeParse({ ...packet, ...delta }).success).toBe(false);
   });
 });

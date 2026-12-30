@@ -118,8 +118,8 @@ describe("pagePlanResponse", () => {
     // Measured, not guessed: the wire cost of one request with an empty
     // excerpt, and of a page that holds none.
     const perRequest = Math.ceil(
-      (planWireText({ judge_requests: plan(20, 0).judge_requests, __page: {} as never }).length -
-        planWireText({ judge_requests: [], __page: {} as never }).length) /
+      (planWireText({ claims: [], judge_requests: plan(20, 0).judge_requests, __page: {} as never }).length -
+        planWireText({ claims: [], judge_requests: [], __page: {} as never }).length) /
         20,
     );
     const firstPageBase = (pagePlanResponse(plan(0, 0), 0) as PlanPage).__page.final_chars;
@@ -141,9 +141,10 @@ describe("pagePlanResponse", () => {
           seenCounts.add(count);
         }
         expect(pages.flatMap((page) => page.judge_requests)).toEqual(p.judge_requests);
-        expect(pages[0].claims).toEqual(p.claims);
+        const last = (page: PlanPage) => page.__page.offset + page.__page.count;
+        expect(pages.map((page) => page.claims)).toEqual(pages.map((page) =>
+          p.claims.filter((_, i) => (i < requests ? i >= page.__page.offset && i < last(page) : page.__page.offset === 0))));
         for (const later of pages.slice(1)) {
-          expect(later).not.toHaveProperty("claims");
           expect(later).not.toHaveProperty("mechanical_claims");
         }
       }
@@ -160,6 +161,17 @@ describe("pagePlanResponse", () => {
     expect(oversize.__page.final_chars).toBeGreaterThan(oversize.__page.budget_chars);
     expect(oversize.judge_requests[0]).toEqual(p.judge_requests[1]);
     expect(pages.flatMap((page) => page.judge_requests)).toEqual(p.judge_requests);
+  });
+
+  it("gives a claim several judges read once, on the page of the first of them", () => {
+    const p = plan(3, 500, 4);
+    const twice = { ...p, judge_requests: p.judge_requests.flatMap((request) => [request, request]) } as VerificationPlan;
+    const pages = walk(twice, 1_500);
+    expect(pages.length).toBeGreaterThan(3);
+    expect(pages.map(({ claims, __page }) => [__page.offset, claims.map(({ claim_id }) => claim_id)])).toEqual(
+      pages.map(({ __page: { offset, count } }) => [offset, [
+        ...[0, 1, 2].filter((i) => 2 * i >= offset && 2 * i < offset + count), ...(offset === 0 ? [3] : []),
+      ].map((i) => `FR-00${i}`)]));
   });
 
   it("rejects NaN, negative, fractional and out-of-range offsets", () => {

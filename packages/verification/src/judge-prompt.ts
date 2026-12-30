@@ -220,17 +220,20 @@ function claimBlock(claim: JudgeRequest["claim"]): string[] {
 }
 
 /**
- * How a judge reads the codebase excerpts, when it is given some. Without
- * these rules a claim that names existing code reads as one that "depends on
- * an external factor", and an incomplete list reads as a proof of absence.
- * Code the claim takes for granted and no excerpt shows stays unproven: the
- * drafter then removes the name or says the change creates it.
+ * What a judge does with the existence of a name, when it is given codebase
+ * excerpts. They show a part of the repository, so a judge that rules on the
+ * existence of a file refuses sound claims for what it was not shown. The
+ * sentence was measured on real documents, in single readings, against two
+ * earlier wordings (CHANGELOG, Unreleased): measure again before changing a
+ * word of it.
+ *
+ * Limit: no code checks that a path the document cites exists. One that
+ * nothing in the document or the request contradicts can be accepted. The
+ * sentence must therefore never tell a judge that something else checks it.
  */
 function codebaseRules({ codebase_excerpts }: JudgeRequest["context"]): string[] {
   return codebase_excerpts.length === 0 ? [] : [
-    "- A file or declaration that <codebase_context> lists or states exists: relying on it is no reason for INCONCLUSIVE.",
-    "- <codebase_context> is incomplete: that it does not show a name proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file or declaration <codebase_context> does not show gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
+    "- You see only a part of the repository, so you cannot tell whether a file, a directory, a declaration or a tool that a claim names exists there. Never judge it: that you cannot see a name is no reason to refuse a claim. When the document or the accepted request itself contradicts the existence the claim relies on, that contradiction is a reason to refuse.",
   ];
 }
 

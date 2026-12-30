@@ -61,6 +61,27 @@ describe("VerificationPlanSnapshot positional invariant", () => {
       })]);
     }
   });
+
+  it("VerificationPlanSnapshotSchema starts the confirmation of a refusal, and only it, at no retry, with the slots it asks", async () => {
+    const { VerificationPlanSnapshotSchema } = await import("../types/state.js");
+    const judge = { kind: "genius", name: "fermi" };
+    // A review of any size: nothing bounds how many refusals are confirmed at once.
+    const claim_ids = Array.from({ length: 5_000 }, (_, n) => `C-${n}`);
+    const reading = claim_ids.map((claim_id) => ({ judge, claim_id, verdict: "INCONCLUSIVE", rationale: "Not shown.", caveats: [], confidence: 1 }));
+    const parse = (fields: object) => VerificationPlanSnapshotSchema.safeParse({ batch_id: "b", claim_ids, judges: claim_ids.map(() => judge), ...fields });
+    const retry = (count: number) => ({ count, verdicts: claim_ids.map(() => null) });
+    const confirming = { claims: claim_ids, readings: [reading, reading] };
+    for (const count of [0, 1]) expect(parse({ confirming, retry: retry(count) }).data).toMatchObject({ confirming });
+    for (const empty of [{ claims: [] }, { readings: [] }, { readings: [[]] }]) {
+      expect(parse({ confirming: { ...confirming, ...empty }, retry: retry(0) }).success).toBe(false);
+    }
+    for (const fields of [{ confirming }, { retry: retry(0) }]) {
+      expect(parse(fields).error?.issues).toEqual([expect.objectContaining({
+        path: ["confirming"],
+        message: "VerificationPlanSnapshot: a reading that confirms a refusal holds the slots it asks in retry, and only it starts at 0 retries.",
+      })]);
+    }
+  });
 });
 
 describe("self_check Phase A", () => {

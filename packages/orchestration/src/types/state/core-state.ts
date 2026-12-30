@@ -3,7 +3,7 @@ import { QualityScoreRecordSchema, ReliabilityObservationRecordSchema } from "./
 import { HandoffStateFields, PASSED_DEFINE_FOREIGN, passedDefineInRun } from "./handoff-state.js";
 import { PRDContextSchema, REQUEST_SIZE_DEFAULT, RequestSizeSchema } from "@prd-gen/core";
 import { ExecutionResultSchema } from "@prd-gen/strategy";
-import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, Sha256HexSchema, VerificationSummarySchema } from "../actions.js";
+import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, Sha256HexSchema } from "../actions.js";
 import { PipelineStepSchema } from "./pipeline-step.js";
 import { SectionStatusSchema } from "./section-status.js";
 import { SemanticReviewStateFields, VerificationPlanSnapshotSchema } from "./verification-plan.js";
@@ -13,6 +13,7 @@ import { PlanningStateFields } from "../plan-review.js";
 import { DefineRevisionStateFields } from "./define-revision.js";
 import { ScopeDecisionStateFields } from "./scope-decision.js";
 import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS, MAX_PIPELINE_ERRORS } from "./bounded-io.js";
+import { PendingCompletionStateFields } from "./pending-completion.js";
 import { PostSpecsStateSchema } from "./post-specs-state.js";
 import { VerifyBudgetConfigSchema } from "./verify-budget.js";
 import { VerificationPolicySchema } from "./verification-policy.js";
@@ -359,45 +360,7 @@ export const PipelineStateSchema = z.object({
    * source: Phase 2 (2026-07-14) — git-historian stage.
    */
   git_history_done: z.boolean().default(false),
-  /**
-   * Terminal `done` action payload computed by self-check's finalize once
-   * verdicts are aggregated, held here while Phase C (Cortex `remember`)
-   * runs. The reducer cannot emit `done` and also wait for a host round
-   * trip in the same step — this field is the seam: finalize's summary/
-   * artifacts/verification are persisted so the NEXT step (after the
-   * remember tool_result comes back) can reconstruct the exact `done`
-   * action without re-deriving it from verdicts that are no longer
-   * available (verification_plan is cleared during Phase B).
-   *
-   * Null before Phase A/B has produced a final summary, and null again once
-   * Phase C consumes it (the `done` action is emitted and current_step
-   * advances to "complete").
-   *
-   * source: Phase 1b (2026-07-14) — Cortex memory-loop closure.
-   */
-  pending_completion: z
-    .object({
-      summary: z.string(),
-      artifacts: z.array(z.string()),
-      // Matches DoneActionSchema.verification exactly (actions.ts) so
-      // remember-phase.ts can reconstruct the `done` action byte-for-byte
-      // without a cast. source: Phase 1b (2026-07-14).
-      verification: VerificationSummarySchema.optional(),
-      // Matches DoneActionSchema.outcome (actions.ts), carried to `done` the
-      // same way. Optional so a state persisted before issue #122 still parses.
-      outcome: DoneOutcomeSchema.optional(),
-    })
-    .nullable()
-    .default(null),
-  /**
-   * Idempotency flag for the Phase C `remember` emission in self-check.
-   * Mirrors `prd_validated`. A `remember` failure is recorded via
-   * `appendError` (upstream_failure) but still sets this flag true — the
-   * run's completion must never be blocked by a memory-write failure.
-   *
-   * source: Phase 1b (2026-07-14).
-   */
-  run_remembered: z.boolean().default(false),
+  ...PendingCompletionStateFields,
   /**
    * Per-run retry policy injected by the composition root (mcp-server) before
    * handing the state to the reducer. The reducer reads this field only —

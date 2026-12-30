@@ -8,8 +8,9 @@
  * No LLM calls. No semantic understanding. The judges do that.
  */
 
-import type { SectionType, Claim } from "@prd-gen/core";
+import { dataModelStatements, securityMentions, type Claim, type SectionType } from "@prd-gen/core";
 import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
+import { itemEvidence, lineLocator, sectionEvidence } from "./claim-evidence.js";
 
 // No local ClaimType alias: every extractor accumulates into `const claims:
 // Claim[]`, so TypeScript already checks each `claim_type` literal against
@@ -24,91 +25,16 @@ type Extractor = (ctx: ExtractContext) => readonly Claim[];
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/**
- * A markdown heading always starts a new unit of content — no claim's
- * evidence window may cross one. Used as a generic boundary in addition to
- * any type-specific `boundaryRe` (see `snippet` below).
- */
+/** A markdown heading: a span never crosses one (claim-spans.ts). */
 const HEADING_RE = /^\s{0,3}#{1,6}\s/;
 
-/**
- * precondition:  `content` is the full section text; `line` is the matched
- *                text of the CURRENT claim (its full source line, for the
- *                line-anchored extractors that call this — see call sites).
- *                `boundaryRe`, when given, is the SAME line-anchored regex
- *                the caller used to find claims of this kind (e.g.
- *                AC_LINE_RE for acceptance criteria) — any other line
- *                matching it marks the start of a NEIGHBORING claim.
- * postcondition: returns a contiguous slice of `content`'s lines, at most
- *                `before` lines before and `after` lines after the line
- *                matching `line`, but NEVER crossing a markdown heading or
- *                (when `boundaryRe` is given) a neighboring claim's start
- *                line — so one claim's evidence can never contain another
- *                claim's text. Root fix for the AC-009/AC-010 leak
- *                documented in claim-tier.ts's module doc: a fixed-size
- *                window that ignored claim boundaries used to bleed the
- *                next bullet's wording into the current claim's evidence.
- */
-function snippet(
-  content: string,
-  line: string,
-  before = 2,
-  after = 2,
-  boundaryRe?: RegExp,
-): string {
-  const lines = content.split(/\r?\n/);
-  const idx = lines.findIndex((l) => l.trim() === line.trim());
-  return idx === -1 ? line : snippetAt(lines, idx, before, after, boundaryRe);
-}
+const linesOf = (content: string): string[] => content.split(/\r?\n/);
 
-/** snippet's window around the line at `idx` of `lines` (the same bounds, the same boundaries). */
-function snippetAt(
-  lines: readonly string[],
-  idx: number,
-  before: number,
-  after: number,
-  boundaryRe?: RegExp,
-): string {
-  // `boundaryRe` may carry the /g flag (e.g. SP_TOTAL_RE, matched elsewhere
-  // via matchAll): reset lastIndex before each probe so a global regex's
-  // internal search cursor from a previous line can't suppress a match on
-  // this one (RegExp.prototype.test is stateful across calls when /g is set).
-  const isBoundary = (l: string): boolean => {
-    if (HEADING_RE.test(l)) return true;
-    if (boundaryRe === undefined) return false;
-    boundaryRe.lastIndex = 0;
-    return boundaryRe.test(l);
-  };
-
-  // invariant: [start, idx) contains no boundary line; terminates because
-  // the loop only ever narrows `start` upward and stops at idx-before or
-  // the nearest preceding boundary, whichever is closer to idx.
-  let start = Math.max(0, idx - before);
-  for (let i = idx - 1; i >= start; i--) {
-    if (isBoundary(lines[i])) {
-      start = i + 1;
-      break;
-    }
-  }
-
-  // invariant: (idx, end) contains no boundary line; terminates for the
-  // symmetric reason.
-  let end = Math.min(lines.length, idx + after + 1);
-  for (let i = idx + 1; i < end; i++) {
-    if (isBoundary(lines[i])) {
-      end = i;
-      break;
-    }
-  }
-
-  return lines.slice(start, end).join("\n");
-}
-
-function* matchAllLines(re: RegExp, content: string): Generator<RegExpMatchArray> {
-  for (const line of content.split(/\r?\n/)) {
-    const m = line.match(re);
-    if (m) yield m;
-  }
+/** What is judged with a word of `content`, by the word's offset. */
+function evidenceAt(content: string): (offset: number) => string {
+  const line = lineLocator(content);
+  const section = sectionEvidence(linesOf(content));
+  return (offset) => section(line(offset));
 }
 
 // ─── FR / requirements and AC / acceptance criteria ────────────────────────────
@@ -120,7 +46,8 @@ function definitionClaims(
   label: string,
 ): Claim[] {
   const claims: Claim[] = [];
-  const lines = content.split(/\r?\n/);
+  const lines = linesOf(content);
+  const evidence = itemEvidence(lines, Array.from(lines.keys()).filter((index) => boundary.test(lines[index]!)));
   for (const [index, line] of lines.entries()) {
     const definition = parseClaimDefinition(line, boundary);
     if (!definition) continue;
@@ -128,7 +55,7 @@ function definitionClaims(
       claim_id: definition.id,
       claim_type,
       text: label + ": " + definition.text,
-      evidence: snippetAt(lines, index, 2, 2, boundary),
+      evidence: evidence(index),
       source_section: section_type,
     });
   }
@@ -152,6 +79,7 @@ const NFR_PATTERNS: Array<{ re: RegExp; subtype: string }> = [
 
 const extractPerformance: Extractor = ({ content, section_type }) => {
   const claims: Claim[] = [];
+  const evidence = evidenceAt(content);
   for (const { re, subtype } of NFR_PATTERNS) {
     let counter = 0;
     for (const m of content.matchAll(re)) {
@@ -160,7 +88,7 @@ const extractPerformance: Extractor = ({ content, section_type }) => {
         claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
         claim_type: "performance",
         text: `Performance target: ${m[0]}`,
-        evidence: snippet(content, m[0], 1, 1),
+        evidence: evidence(m.index),
         source_section: section_type,
       });
     }
@@ -183,14 +111,15 @@ const ARCH_PATTERNS: ReadonlyArray<{ re: RegExp; label: string }> = [
 
 const extractArchitecture: Extractor = ({ content, section_type }) => {
   const claims: Claim[] = [];
+  const evidence = evidenceAt(content);
   for (const { re, label } of ARCH_PATTERNS) {
-    if (re.test(content)) {
-      const m = content.match(re)!;
+    const m = re.exec(content);
+    if (m) {
       claims.push({
         claim_id: `ARCH-${label.toUpperCase()}`,
         claim_type: "architecture",
         text: `Architecture pattern claim: ${label}`,
-        evidence: snippet(content, m[0], 3, 3),
+        evidence: evidence(m.index),
         source_section: section_type,
       });
     }
@@ -200,71 +129,25 @@ const extractArchitecture: Extractor = ({ content, section_type }) => {
 
 // ─── Security ───────────────────────────────────────────────────────────────
 
-const SECURITY_KEYWORDS = [
-  "authentication", "authorization", "encryption", "secrets", "PII",
-  "OAuth", "JWT", "TLS", "AES", "SHA", "hash", "token", "session",
-];
-
 const extractSecurity: Extractor = ({ content, section_type }) => {
-  const claims: Claim[] = [];
-  const lower = content.toLowerCase();
-  let counter = 0;
-  for (const kw of SECURITY_KEYWORDS) {
-    if (lower.includes(kw.toLowerCase())) {
-      counter += 1;
-      claims.push({
-        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
-        claim_type: "security",
-        text: `Security claim involving ${kw}`,
-        evidence: extractParagraphContaining(content, kw),
-        source_section: section_type,
-      });
-    }
-  }
-  return claims;
+  const evidence = evidenceAt(content);
+  return securityMentions(content).map(({ id, keyword, index }) => ({
+    claim_id: id,
+    claim_type: "security",
+    text: `Security claim involving ${keyword}`,
+    evidence: evidence(index),
+    source_section: section_type,
+  }));
 };
 
-function extractParagraphContaining(content: string, keyword: string): string {
-  const lower = content.toLowerCase();
-  const lowerKw = keyword.toLowerCase();
-  const idx = lower.indexOf(lowerKw);
-  if (idx === -1) return content.slice(0, 400);
-  const start = Math.max(0, content.lastIndexOf("\n\n", idx));
-  let end = content.indexOf("\n\n", idx);
-  if (end === -1) end = Math.min(content.length, idx + 400);
-  return content.slice(start, end).trim();
-}
-
 // ─── Data model ─────────────────────────────────────────────────────────────
-
-/**
- * A data-model claim starts at a standalone CREATE header and ends at the
- * first semicolon (the existing evidence grammar, not a SQL parser). The
- * input is partitioned by a forward iterator over semicolons; each complete
- * segment is searched once, and an unterminated suffix cannot emit a claim.
- * No cursor is shared across documents or consumers.
- */
-export function* dataModelStatements(content: string) {
-  let from = 0;
-  let counter = 0;
-  for (const { index: semi } of content.matchAll(/;/g)) {
-    const m = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i.exec(content.slice(from, semi));
-    const end = semi + 1;
-    if (m) {
-      const name = m[1];
-      counter += 1;
-      yield { id: `DDL-${counter.toString().padStart(2, "0")}-${name.toUpperCase()}`, name, start: from + m.index, end };
-    }
-    from = end;
-  }
-}
 
 function extractDataModel({ content, section_type }: ExtractContext): Claim[] {
   return Array.from(dataModelStatements(content), ({ id, name, start, end }) => ({
     claim_id: id,
     claim_type: "data_model",
     text: `Schema definition: ${name}`,
-    evidence: content.slice(start, Math.min(end, start + 600)),
+    evidence: content.slice(start, end),
     source_section: section_type,
   }));
 }
@@ -352,10 +235,9 @@ function isTestName(name: string): boolean {
   return identifierWords(name).some((word) => TEST_WORDS.has(word));
 }
 
-/** A test function declared in `text`: its name, the declaration text and its offset. */
+/** A test function declared in `text`: its name and its offset. */
 export interface TestFunctionMatch {
   readonly name: string;
-  readonly text: string;
   readonly index: number;
 }
 
@@ -363,7 +245,7 @@ export interface TestFunctionMatch {
 export function testFunctionMatches(text: string): TestFunctionMatch[] {
   const found: TestFunctionMatch[] = [];
   for (const m of text.matchAll(FUNCTION_DECLARATION_RE)) {
-    if (isTestName(m[1])) found.push({ name: m[1], text: m[0], index: m.index! });
+    if (isTestName(m[1])) found.push({ name: m[1], index: m.index! });
   }
   return found;
 }
@@ -373,30 +255,17 @@ export function testClaimId(index: number, name: string): string {
   return `TEST-${(index + 1).toString().padStart(3, "0")}-${name.slice(0, 32)}`;
 }
 
-/**
- * One claim per test declaration, its evidence as snippet(content, text, 2, 4)
- * gives it: the lines are split, and each first line indexed by its trimmed
- * text, once per section rather than once per declaration, so a section of n
- * declarations is read in linear time. A declaration's text starts at its
- * keyword and ends at its `(`, so it is already trimmed.
- */
 const extractTests: Extractor = ({ content, section_type }) => {
-  const lines = content.split(/\r?\n/);
-  const firstLine = new Map<string, number>();
-  lines.forEach((line, index) => {
-    const key = line.trim();
-    if (!firstLine.has(key)) firstLine.set(key, index);
-  });
-  return testFunctionMatches(content).map(({ name, text }, index) => {
-    const idx = firstLine.get(text);
-    return {
-      claim_id: testClaimId(index, name),
-      claim_type: "test_coverage",
-      text: `Test function: ${name}`,
-      evidence: idx === undefined ? text : snippetAt(lines, idx, 2, 4),
-      source_section: section_type,
-    };
-  });
+  const matches = testFunctionMatches(content);
+  const starts = matches.map(({ index }) => index).map(lineLocator(content));
+  const evidence = itemEvidence(linesOf(content), starts);
+  return matches.map(({ name }, position) => ({
+    claim_id: testClaimId(position, name),
+    claim_type: "test_coverage",
+    text: `Test function: ${name}`,
+    evidence: evidence(starts[position]!),
+    source_section: section_type,
+  }));
 };
 
 // ─── Risks ──────────────────────────────────────────────────────────────────
@@ -404,19 +273,19 @@ const extractTests: Extractor = ({ content, section_type }) => {
 const RISK_LINE_RE = /^\s*(?:-|\*)\s*(?:\*\*Risk\*\*[:|]?\s*)?(.+?(?:risk|failure|hazard|threat|attack|vulnerab).+)$/i;
 
 const extractRisks: Extractor = ({ content, section_type }) => {
-  const claims: Claim[] = [];
-  let counter = 0;
-  for (const m of matchAllLines(RISK_LINE_RE, content)) {
-    counter += 1;
-    claims.push({
-      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
-      claim_type: "risk",
-      text: m[1].trim(),
-      evidence: snippet(content, m[0], 2, 2, RISK_LINE_RE),
-      source_section: section_type,
-    });
-  }
-  return claims;
+  const lines = linesOf(content);
+  const risks = lines.flatMap((line, start) => {
+    const text = RISK_LINE_RE.exec(line)?.[1]!.trim();
+    return text === undefined ? [] : [{ text, start }];
+  });
+  const evidence = itemEvidence(lines, risks.map(({ start }) => start));
+  return risks.map(({ text, start }, position) => ({
+    claim_id: `RISK-${(position + 1).toString().padStart(2, "0")}`,
+    claim_type: "risk",
+    text,
+    evidence: evidence(start),
+    source_section: section_type,
+  }));
 };
 
 // ─── Story-point arithmetic ─────────────────────────────────────────────────
@@ -425,6 +294,7 @@ const SP_TOTAL_RE = /total\s*[:|=]\s*(\d+)\s*(?:sp|story\s*points?)?/gi;
 
 const extractStoryPoints: Extractor = ({ content, section_type }) => {
   const claims: Claim[] = [];
+  const evidence = evidenceAt(content);
   let counter = 0;
   for (const m of content.matchAll(SP_TOTAL_RE)) {
     counter += 1;
@@ -432,7 +302,7 @@ const extractStoryPoints: Extractor = ({ content, section_type }) => {
       claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
       claim_type: "story_point_arithmetic",
       text: `Story-point total claim: ${m[0]}`,
-      evidence: snippet(content, m[0], 2, 2, SP_TOTAL_RE),
+      evidence: evidence(m.index),
       source_section: section_type,
     });
   }
@@ -501,7 +371,5 @@ export {
   AC_LINE_RE,
   NFR_PATTERNS,
   ARCH_PATTERNS,
-  SECURITY_KEYWORDS,
-  RISK_LINE_RE,
   SP_TOTAL_RE,
 };

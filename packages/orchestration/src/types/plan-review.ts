@@ -248,7 +248,10 @@ export const PlanningRequestSchema = z.strictObject({
    * stop the run (review_budget_exceeded). Without it the run had the
    * pipeline's default of 20, which no host could change, and a correct
    * Define of a small feature already has 30 claims (architect-os
-   * end-to-end run of 2026-12-01).
+   * end-to-end run of 2026-12-01). It is compared with the first reading of
+   * each review, which holds every claim: a retry (self-check-replies.ts)
+   * or a reading that confirms a refusal (refusal-confirmation.ts) asks again
+   * claims it already counted, and never stops the run on it.
    */
   verdict_cap: z.number().int().positive().safe(),
 }).refine(request => !request.define_grounding_v1 || request.planning_stage === "define")

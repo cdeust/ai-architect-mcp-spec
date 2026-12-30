@@ -277,6 +277,8 @@ describe("implementation_gate — verification-report per-claim judge verdicts (
     expect(answered.action.content).toContain("FR-002");
     expect(answered.action.content).toContain("FAIL");
     expect(answered.action.content).toContain("popper");
+    // A judge whose model the host did not name.
+    expect(answered.action.content).toContain("| FR-002 | genius:popper | — | FAIL |");
     expect(answered.action.content).toContain(
       "No falsifiable acceptance criterion given.",
     );

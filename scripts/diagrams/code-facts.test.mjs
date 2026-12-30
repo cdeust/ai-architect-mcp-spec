@@ -76,6 +76,7 @@ describe("a constant that moves makes the committed pictures stale, and one that
     ["the repairs of a hosted Define", "packages/orchestration/src/handlers/define-findings.ts", "HOSTED_REVISIONS = 2", "HOSTED_REVISIONS = 5", [FLOW_PATH, RUN_PATH], "5 times at most"],
     ["the revisions of a Plan", "packages/orchestration/src/types/plan-review.ts", "MAX_PLAN_REVISIONS = 2", "MAX_PLAN_REVISIONS = 1", [RUN_PATH], "go back to A, once at most"],
     ["the retries of a judge's reply", "packages/orchestration/src/types/state/verification-plan.ts", "REVIEW_REPLY_RETRIES = 1", "REVIEW_REPLY_RETRIES = 2", [RUN_PATH], "asked for twice more"],
+    ["the readings of a refused claim", "packages/orchestration/src/types/state/verification-plan.ts", "REFUSAL_READINGS = 3", "REFUSAL_READINGS = 5", [RUN_PATH], "at most 5 readings"],
     ["the reviews of a pull request", "scripts/ci_review_runs.py", '"cap": 3,', '"cap": 4,', [CHANGE_VIEW_PATH], "gets 4 reviews, and one more"],
   ];
   it.each(held)("%s", (_name, path, given, moved, stale, says) => {

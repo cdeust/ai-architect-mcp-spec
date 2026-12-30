@@ -39,6 +39,7 @@
  * that shared the same English-only defect.
  */
 
+import { securityTerm } from "@prd-gen/core";
 import type { LexiconConcept } from "./lexicon-types.js";
 import { SHARED_LEXICON } from "./lexicon-shared.js";
 import { SECURITY_LEXICON } from "./lexicon-security.js";
@@ -83,22 +84,47 @@ export function phrases(...ids: ConceptId[]): string[] {
   return out;
 }
 
+/** A text as the lexicon reads it. */
+interface LexiconReading {
+  /** The text in lower case. */
+  readonly lowered: string;
+  /** Where the text holds `phrase`. */
+  readonly mentions: (phrase: string) => Generator<number>;
+  /** Whether the text holds `phrase`. */
+  readonly holds: (phrase: string) => boolean;
+}
+
 /**
- * Count how many distinct phrases across the given concepts appear in
- * content (case-insensitive substring match). Mirrors the pre-existing
- * per-rule `signals.filter((s) => lowered.includes(s)).length` idiom, so
- * callers can drop this in as a threshold check without changing
- * threshold values.
+ * Reads `content` for any number of phrases. A phrase is wherever its letters
+ * are, in any case, as the lexicon holds stems ("encrypt", "anonymiz"). A
+ * security term is read as the claims read it (core/domain/security-terms.ts),
+ * but in an ordinary word: "Caesar" names no AES.
+ *
+ * The text is put in lower case once, not once for each phrase: a copy for
+ * each of them made the time of a section of 192,000 characters four times
+ * that of one of 96,000 (hosted Linux runs of PR #527, 2026-12-30).
  */
-export function matchCount(content: string, ids: ConceptId[]): number {
+export function readLexicon(content: string): LexiconReading {
   const lowered = content.toLowerCase();
-  return phrases(...ids).filter((p) => lowered.includes(p)).length;
+  function* mentions(phrase: string): Generator<number> {
+    const term = securityTerm(phrase);
+    if (term) {
+      for (const { index } of content.matchAll(term)) yield index;
+      return;
+    }
+    for (let at = lowered.indexOf(phrase); at !== -1; at = lowered.indexOf(phrase, at + phrase.length)) yield at;
+  }
+  return { lowered, mentions, holds: (phrase) => !mentions(phrase).next().done };
+}
+
+/** Count how many distinct phrases across the given concepts `content` holds (readLexicon). */
+export function matchCount(content: string, ids: ConceptId[]): number {
+  return phrases(...ids).filter(readLexicon(content).holds).length;
 }
 
 /** True if content contains at least one phrase from the given concepts. */
 export function matchesAny(content: string, ids: ConceptId[]): boolean {
-  const lowered = content.toLowerCase();
-  return phrases(...ids).some((p) => lowered.includes(p));
+  return phrases(...ids).some(readLexicon(content).holds);
 }
 
 /** Window (characters) searched around a topic mention for an opt-out marker. */
@@ -133,19 +159,17 @@ export function hasExplicitOptOut(
   topicIds: ConceptId[],
 ): boolean {
   if (topicIds.length === 0) return false;
-  const lowered = content.toLowerCase();
+  const { lowered, mentions } = readLexicon(content);
   const topicPhrases = phrases(...topicIds);
   const optOutPhrases = phrases("optOut");
   for (const topic of topicPhrases) {
-    let idx = lowered.indexOf(topic);
-    while (idx !== -1) {
+    for (const idx of mentions(topic)) {
       const start = Math.max(0, idx - OPT_OUT_WINDOW);
       const end = Math.min(lowered.length, idx + topic.length + OPT_OUT_WINDOW);
       const window = lowered.substring(start, end);
       for (const marker of optOutPhrases) {
         if (window.includes(marker)) return true;
       }
-      idx = lowered.indexOf(topic, idx + topic.length);
     }
   }
   return false;

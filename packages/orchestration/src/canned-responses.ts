@@ -14,7 +14,7 @@
 /**
  * Default per-section draft producer. Each branch emits content the claim
  * extractors recognise (FR_LINE_RE, AC_LINE_RE, ARCH_PATTERNS, NFR_PATTERNS,
- * SECURITY_KEYWORDS). Without claims the verifier returns zero judge_requests
+ * core/domain/security-terms.ts). Without claims the verifier returns zero judge_requests
  * and the self-check phase silently bypasses the judge round.
  *
  * source: curie cross-audit pass-2 (2026-04) — fake drafts must be claim-rich.

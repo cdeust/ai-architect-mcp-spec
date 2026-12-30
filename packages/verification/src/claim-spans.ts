@@ -5,18 +5,17 @@
  * deduplicating by claim_id, so id-free revision freezing can hold every
  * accepted span verbatim and forbid every refused span across rounds.
  */
-import type { SectionType } from "@prd-gen/core";
+import { dataModelStatements, securityMentions, type SectionType } from "@prd-gen/core";
 import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
 import {
   ARCH_PATTERNS,
   HEADING_RE,
   NFR_PATTERNS,
-  SECURITY_KEYWORDS,
   SP_TOTAL_RE,
-  dataModelStatements,
   testClaimId,
   testFunctionMatches,
 } from "./claim-extractor.js";
+import { lineLocator } from "./claim-evidence.js";
 
 const RISK_BULLET_RE = /^[-*][ \t]/;
 const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
@@ -31,10 +30,6 @@ const isTableRow = (line: string): boolean => line.trimStart().startsWith("|");
 const isFence = (line: string): boolean => line.trimStart().startsWith("```");
 const isListItem = (line: string): boolean => /^[-*+]\s/.test(line.trimStart());
 const leadingIndent = (line: string): number => line.length - line.trimStart().length;
-
-function lineIndexAtOffset(content: string, offset: number): number {
-  return content.slice(0, offset).split(/\r?\n/).length - 1;
-}
 
 /** A prose/list item plus its indented continuations; callers bound table rows first. */
 function lineItemSpan(lines: readonly string[], index: number, boundary?: RegExp): string {
@@ -128,6 +123,7 @@ function riskSpans(section_type: SectionType, content: string): ClaimSpan[] {
 
 function performanceSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans: ClaimSpan[] = [];
   for (const { re, subtype } of NFR_PATTERNS) {
     let counter = 0;
@@ -136,7 +132,7 @@ function performanceSpans(section_type: SectionType, content: string): ClaimSpan
       spans.push({
         claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
         section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index!)),
+        span: unitSpanAtLine(lines, line(m.index!)),
       });
     }
   }
@@ -145,6 +141,7 @@ function performanceSpans(section_type: SectionType, content: string): ClaimSpan
 
 function architectureSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans: ClaimSpan[] = [];
   for (const { re, label } of ARCH_PATTERNS) {
     const m = content.match(re);
@@ -152,7 +149,7 @@ function architectureSpans(section_type: SectionType, content: string): ClaimSpa
       spans.push({
         claim_id: `ARCH-${label.toUpperCase()}`,
         section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index!)),
+        span: unitSpanAtLine(lines, line(m.index!)),
       });
     }
   }
@@ -161,21 +158,10 @@ function architectureSpans(section_type: SectionType, content: string): ClaimSpa
 
 function securitySpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
-  const lower = content.toLowerCase();
-  const spans: ClaimSpan[] = [];
-  let counter = 0;
-  for (const kw of SECURITY_KEYWORDS) {
-    const idx = lower.indexOf(kw.toLowerCase());
-    if (idx !== -1) {
-      counter += 1;
-      spans.push({
-        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
-        section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, idx)),
-      });
-    }
-  }
-  return spans;
+  const line = lineLocator(content);
+  return securityMentions(content).map(({ id, index }) => ({
+    claim_id: id, section_type, span: unitSpanAtLine(lines, line(index)),
+  }));
 }
 
 function dataModelSpans(section_type: SectionType, content: string): ClaimSpan[] {
@@ -222,6 +208,7 @@ function lineBreaks(content: string, from: number, to: number): number {
 
 function storyPointSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans: ClaimSpan[] = [];
   let counter = 0;
   for (const m of content.matchAll(SP_TOTAL_RE)) {
@@ -229,7 +216,7 @@ function storyPointSpans(section_type: SectionType, content: string): ClaimSpan[
     spans.push({
       claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
       section_type,
-      span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index!)),
+      span: unitSpanAtLine(lines, line(m.index!)),
     });
   }
   return spans;

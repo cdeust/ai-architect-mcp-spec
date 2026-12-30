@@ -27,13 +27,20 @@ describe("DDL claims and revision provenance", () => {
     })));
   });
 
-  it("keeps the existing first-semicolon heuristic and limits only claim evidence to 600 UTF-16 code units", () => {
-    const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(300) + "';";
+  it("gives the whole statement as evidence, up to the semicolon that ends it", () => {
+    const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(30_000) + "';";
     const withPrefix = "  " + statement;
     const quoted = "CREATE TABLE note (s TEXT DEFAULT 'x;y');";
     const content = withPrefix + "\n" + quoted;
     const claims = extractClaims("data_model", content);
-    expect(claims.map(c => c.evidence)).toEqual([statement.slice(0, 600), "CREATE TABLE note (s TEXT DEFAULT 'x;"]);
+    expect(claims.map(c => c.evidence)).toEqual([statement, quoted]);
     expect(extractClaimSpans("data_model", content).map(s => s.span)).toEqual([withPrefix, quoted]);
+  });
+
+  it("reads the declaration that follows a sentence about declarations, before the same semicolon", () => {
+    const table = "CREATE TABLE users (id uuid);";
+    const content = `No CREATE TABLE and no index existed.\n\n${table}`;
+    expect(extractClaims("data_model", content).map(({ evidence }) => evidence)).toEqual([table]);
+    expect(extractClaimSpans("data_model", content).map(({ span }) => span)).toEqual([table]);
   });
 });

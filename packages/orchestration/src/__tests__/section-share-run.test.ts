@@ -84,19 +84,20 @@ describe("a judge's batch that would exceed one model action", () => {
     expect(Math.min(...full)).toBeGreaterThan(MODEL_ACTION_MAX_CHARS - 1_000);
   });
 
-  it("is split at the first character too many, and only in a planning run", () => {
+  it("is split at the first character too many, in every run", () => {
     const planning_request = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
     const asked = (padding: number, planned: boolean) => {
       const state = selfCheckState(2, false, planned ? { planning_request } : {});
       const [requirements] = state.sections;
-      const content = `${requirements!.content}\n\n\n\n${"a".repeat(padding)}`;
+      const content = `${requirements!.content}\n\n### Notes\n\n${"a".repeat(padding)}`;
       const { action } = step({ state: { ...state, sections: [{ ...requirements!, content }] } });
       return { size: largest(action as Batch), claims: byJudge(action).map(([, claims]) => claims) };
     };
-    const room = MODEL_ACTION_MAX_CHARS - asked(0, true).size;
-    expect(asked(room, true)).toEqual({ size: MODEL_ACTION_MAX_CHARS, claims: [["FR-001", "FR-002"]] });
-    expect(asked(room + 1, true).claims).toEqual([["FR-001"], ["FR-002"]]);
-    expect(asked(MODEL_ACTION_MAX_CHARS, false).claims).toEqual([["FR-001", "FR-002"]]);
+    for (const planned of [true, false]) {
+      const room = MODEL_ACTION_MAX_CHARS - asked(0, planned).size;
+      expect(asked(room, planned)).toEqual({ size: MODEL_ACTION_MAX_CHARS, claims: [["FR-001", "FR-002"]] });
+      expect(asked(room + 1, planned).claims).toEqual([["FR-001"], ["FR-002"]]);
+    }
   });
 
   it("is asked again for the one invocation that stayed unread", () => {

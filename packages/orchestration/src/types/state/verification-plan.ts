@@ -20,7 +20,8 @@ export const MAX_AXIS_CITATIONS = 8;
  * the citation rules, errs or answers another invocation
  * (semantic-review.ts); a judge of a planning run, after a reply that gives
  * no readable verdict on a claim it was asked about
- * (handlers/self-check-replies.ts). source: provisional heuristic; one retry
+ * (handlers/self-check-replies.ts), counted for each reading of the claim
+ * (handlers/refusal-confirmation.ts). source: provisional heuristic; one retry
  * absorbs a malformed reply without letting a reviewer that keeps failing
  * loop the run.
  */
@@ -88,6 +89,18 @@ export const SemanticReviewStateFields = {
 import { AgentIdentitySchema, JudgeVerdictSchema } from "@prd-gen/core";
 
 /**
+ * How many readings of a document settle the refusal of a claim: the smallest
+ * odd number with a majority that is not one reading alone, so a refusal, or
+ * the acceptance that sets it aside, always has two
+ * (handlers/refusal-confirmation.ts).
+ */
+export const REFUSAL_READINGS = 3;
+
+/** The readings of the claims whose refusal is being confirmed, in the order they were taken: the verdicts of each, in slot order. */
+export const RefusalReadingsSchema = z.array(z.array(JudgeVerdictSchema).min(1));
+export type RefusalReadings = z.infer<typeof RefusalReadingsSchema>;
+
+/**
  * Snapshot of the verification plan dispatched in self-check Phase A.
  * Persisted so Phase B can map invocation_id → claim/judge without re-running
  * planDocumentVerification (which would corrupt attribution if state.sections
@@ -127,20 +140,28 @@ export const VerificationPlanSnapshotSchema = z
     sampled: z.boolean().default(false),
     /**
      * The batch was split so that each of its actions fits one model action
-     * (self-check-dispatch.ts judgeIndex). Absent for a run without a
-     * planning request, and for a batch an earlier version dispatched: one
-     * invocation then carries every claim of a judge and a model.
+     * (self-check-dispatch.ts judgeIndex). Absent for a batch an earlier
+     * version dispatched whole: one invocation then carries every claim of
+     * a judge and a model.
      */
     fitted: z.literal(true).optional(),
     /**
      * Set while a planning run asks its judges again: `count` retries were
-     * asked, and `verdicts`, parallel to claim_ids, holds what was read so
-     * far, null for each slot `batch_id` asks again.
+     * asked of this reading, and `verdicts`, parallel to claim_ids, holds
+     * what was read so far, null for each slot `batch_id` asks again. A
+     * reading that confirms a refusal starts at 0: its first ask retries
+     * nothing.
      */
     retry: z.strictObject({
-      count: z.number().int().min(1).max(REVIEW_REPLY_RETRIES),
+      count: z.number().int().min(0).max(REVIEW_REPLY_RETRIES),
       verdicts: z.array(JudgeVerdictSchema.nullable()),
     }).optional(),
+    /**
+     * Set while a planning run confirms the refusals of its first reading
+     * (handlers/refusal-confirmation.ts): the claims `batch_id` reads again,
+     * and the readings taken before it.
+     */
+    confirming: z.strictObject({ claims: z.array(z.string()).min(1), readings: RefusalReadingsSchema.min(1) }).optional(),
   })
   .refine((s) => s.claim_ids.length === s.judges.length, {
     message:
@@ -150,6 +171,10 @@ export const VerificationPlanSnapshotSchema = z
   .refine(({ claim_ids, retry }) => retry === undefined || retry.verdicts.length === claim_ids.length, {
     message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
     path: ["retry"],
+  })
+  .refine(({ confirming, retry }) => confirming ? retry !== undefined : retry?.count !== 0, {
+    message: "VerificationPlanSnapshot: a reading that confirms a refusal holds the slots it asks in retry, and only it starts at 0 retries.",
+    path: ["confirming"],
   });
 export type VerificationPlanSnapshot = z.infer<
   typeof VerificationPlanSnapshotSchema

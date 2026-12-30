@@ -41,7 +41,7 @@ export const passing = ({ prompt }: Invocation) => JSON.stringify(claimIdsInJudg
 export interface HostScript {
   readonly draft?: (section: string, state: PipelineState, prompt: string) => string | undefined;
   /** The raw reply of a judge invocation; `round` counts the judge batches of the run from 0. */
-  readonly judge?: (invocation: Invocation, round: number) => string | undefined;
+  readonly judge?: (invocation: Invocation, round: number, state: PipelineState) => string | undefined;
 }
 
 export function hostedState(planning: object = {}, request_size: "tiny" | "standard" = "tiny"): PipelineState {
@@ -92,7 +92,7 @@ export function drive(state: PipelineState, script: HostScript = {}, stop: (acti
           const section = action.batch_id.slice(DRAFT.length);
           return script.draft?.(section, out.state, invocation.prompt) ?? DOCUMENT[section] ?? texts.get(invocation.invocation_id);
         }
-        if (action.batch_id.startsWith(JUDGES)) return script.judge ? script.judge(invocation, judged) : passing(invocation);
+        if (action.batch_id.startsWith(JUDGES)) return script.judge ? script.judge(invocation, judged, out.state) : passing(invocation);
         if (action.batch_id.startsWith("self_check_scope_")) return JSON.stringify({ scope_creep: clear, missing_edge_case: clear });
         return texts.get(invocation.invocation_id);
       });

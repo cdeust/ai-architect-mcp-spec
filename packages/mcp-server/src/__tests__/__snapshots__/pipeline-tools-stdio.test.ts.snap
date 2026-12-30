@@ -518,7 +518,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
           },
           "define_grounding_v1": {
             "additionalProperties": false,
-            "description": "Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit.",
+            "description": "Hosted Define only. Host-supplied Codebase graph counts, exact symbol matches and, in matched_paths, the files and directories proven to exist at the selected commit.",
             "properties": {
               "commit": {
                 "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
@@ -556,12 +556,18 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                 ],
                 "type": "object",
               },
+              "matched_paths": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "matched_symbols": {
                 "items": {
                   "additionalProperties": false,
                   "properties": {
                     "file_path": {
-                      "maxLength": 384,
                       "minLength": 1,
                       "type": "string",
                     },
@@ -573,7 +579,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                       "type": "string",
                     },
                     "qualified_name": {
-                      "maxLength": 384,
                       "minLength": 1,
                       "type": "string",
                     },
@@ -585,7 +590,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                   ],
                   "type": "object",
                 },
-                "maxItems": 32,
                 "type": "array",
               },
               "producer": {
@@ -596,7 +600,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                     "type": "string",
                   },
                   "version": {
-                    "maxLength": 384,
                     "minLength": 1,
                     "type": "string",
                   },
@@ -702,7 +705,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                         "type": "string",
                       },
                       "version": {
-                        "maxLength": 384,
                         "minLength": 1,
                         "type": "string",
                       },
@@ -1139,7 +1141,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
-      "description": "Extract claims from a PRD section and select judges. Returns JudgeRequest[] the host must execute via Agent tool in parallel. The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims and mechanical_claims are on the page at offset 0 only.",
+      "description": "Extract claims from a PRD section and select judges. Returns JudgeRequest[] the host must execute via Agent tool in parallel. The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims lists each claim once, on the page of its first judge request; the claims no judge reads and mechanical_claims are on the page at offset 0.",
       "execution": {
         "taskSupport": "forbidden",
       },
@@ -1207,7 +1209,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
-      "description": "Same as plan_section_verification but across all sections of a document. The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims and mechanical_claims are on the page at offset 0 only.",
+      "description": "Same as plan_section_verification but across all sections of a document. The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims lists each claim once, on the page of its first judge request; the claims no judge reads and mechanical_claims are on the page at offset 0.",
       "execution": {
         "taskSupport": "forbidden",
       },

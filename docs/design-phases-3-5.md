@@ -238,7 +238,8 @@ self-check-verify-budget.ts's `diversity_models`):
    against run_mrlqa0aj_u2rh15's real 29 claims (16 AC + 12 FR + 1 ARCH): 7 of 16 acceptance
    criteria (AC-010..016) name an explicit method and classify mechanical; the other 22 claims
    (including AC-008 — the one claim the real panel actually caught a FAIL on) classify
-   subjective and still get judged. Invocation count on that calibration fixture: 30 → 23
+   subjective and still get judged. A schema claim is always judged: the words of its SQL
+   statement (a column `checksum`, the type `time`) name no method. Invocation count on that calibration fixture: 30 → 23
    (post-60cb9a4 reduced/budgeted baseline vs post-tiering), zero of which were spent asking an
    LLM to confirm a grep result.
 2. **Model-diversity slots** — for the 22 remaining subjective claims, persona diversity alone

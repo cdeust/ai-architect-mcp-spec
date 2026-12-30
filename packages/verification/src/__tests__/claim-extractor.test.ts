@@ -152,8 +152,8 @@ describe("extractClaims", () => {
   // Root-cause regression for the AC-009/AC-010 near-miss (claim-tier.ts
   // module doc): a fixed ±2-line window used to bleed a neighboring
   // claim's text into the current claim's evidence when adjacent AC
-  // bullets are separated by a single blank line. `snippet()` must now
-  // bound the window at the next/previous claim's own start line.
+  // bullets are separated by a single blank line. The evidence of an item
+  // starts at its own line and ends before the next one's (claim-evidence.ts).
   it("does not leak an adjacent AC bullet's text into this claim's evidence", () => {
     const content = `
 AC-008 : Étant donné une jauge dont le remplissage traverse plusieurs paliers, alors chaque cellule pleine est colorée individuellement selon son palier propre.
@@ -297,7 +297,7 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
   it("reads every test declaration of a line, after a declaration that is not a test", () => {
     const content = "func helper() {}; func testA() {}; func TestB() {}";
     expect(extractClaims("testing", content).map((c) => c.claim_id)).toEqual(["TEST-001-testA", "TEST-002-TestB"]);
-    expect(extractClaims("testing", content)[0]!.evidence).toBe("func testA(");
+    expect(extractClaims("testing", content)[0]!.evidence).toBe(content);
     expect(extractClaimSpans("testing", content).map((s) => s.claim_id)).toEqual(["TEST-001-testA", "TEST-002-TestB"]);
   });
 
@@ -444,71 +444,6 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
       { claim_id: "RISK-01", section_type: "risks", span: "  - Risk of crash." },
       { claim_id: "RISK-02", section_type: "risks", span: "- Risk of full disk." },
     ]);
-  });
-
-  // snippet(): a claim line that is a whole line of the section gets the window around it, found
-  // whatever the indentation; a match inside a line is its own evidence.
-  it("gives a whole-line claim the window of lines around it, and a match inside a line the match alone", () => {
-    const ac = [
-      "Intro.",
-      "Acceptance criteria for login:",
-      "  - AC-001: The user signs in with a password",
-      "    within three attempts",
-      "Notes follow.",
-      "Unrelated tail.",
-    ].join("\n");
-    expect(extractClaims("acceptance_criteria", ac)).toEqual([
-      {
-        claim_id: "AC-001",
-        claim_type: "acceptance_criteria_completeness",
-        text: "Acceptance criterion: The user signs in with a password",
-        evidence: ac.split("\n").slice(0, 5).join("\n"),
-        source_section: "acceptance_criteria",
-      },
-    ]);
-    const nfr = "Targets for the login service:\nLatency: p99 < 200ms under load";
-    expect(extractClaims("performance_requirements", nfr).map((c) => c.evidence)).toEqual(["p99 < 200ms"]);
-  });
-
-  // A declaration whose line ends at its `(` (the arguments on the next lines) is a line of the section:
-  // its evidence is the window of 2 lines before and 4 after it, found whatever the indentation.
-  it("gives a test declaration that is a whole line the window of lines around it", () => {
-    const content = [
-      "class TestLogin:",
-      '    """Login flows."""',
-      "    def test_login(",
-      "        client,",
-      "    ):",
-      "        assert client.login()",
-      "        assert client.session",
-      "    # after the window",
-    ].join("\n");
-    expect(extractClaims("testing", content)).toEqual([
-      {
-        claim_id: "TEST-001-test_login",
-        claim_type: "test_coverage",
-        text: "Test function: test_login",
-        evidence: content.split("\n").slice(0, 7).join("\n"),
-        source_section: "testing",
-      },
-    ]);
-  });
-
-  it("finds a declaration line repeated in a section at its first occurrence", () => {
-    const content = [
-      "class TestUsers:",
-      "    def test_create(",
-      "        users,",
-      "    ):",
-      "        assert users.create()",
-      "",
-      "class TestGroups:",
-      "    def test_create(",
-      "        groups,",
-      "    ):",
-      "        assert groups.create()",
-    ].join("\n");
-    expect(extractClaims("testing", content)[0]!.evidence).toBe(content.split("\n").slice(0, 6).join("\n"));
   });
 });
 

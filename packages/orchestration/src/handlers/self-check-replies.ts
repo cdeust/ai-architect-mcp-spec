@@ -18,7 +18,7 @@ import { matchesPlanModel, type PlanModel, type PlanningRequest, type PlanReceip
 import { appendError, touch, type PipelineState, type VerifyBudgetConfig } from "../types/state.js";
 import { clipChars, ERROR_MESSAGE_CHARS } from "../types/state/bounded-io.js";
 import { REVIEW_REPLY_RETRIES, type VerificationPlanSnapshot } from "../types/state/verification-plan.js";
-import { askJudges, judgeIndex, judgeRoutes, verifyIds } from "./self-check-dispatch.js";
+import { askAgain, askJudges, judgeIndex, judgeRoutes } from "./self-check-dispatch.js";
 import {
   judgeSlots, parseVerdicts, readVerdicts, truncateJudgeVerdictRationale, type JudgeIndexEntry, type JudgeSlot, type UnreadVerdict,
 } from "./self-check-verdicts.js";
@@ -62,8 +62,11 @@ function stopUnread(state: PipelineState, why: string) {
 const PLAN_MISMATCH = "the claims of this document are no longer those its judges were asked about (plan_mismatch), " +
   "so no verdict can be matched to a claim. Start the run again.";
 
-/** Names each invocation left unread: its judge, its model, why, and the claims. No word of the reply is repeated. */
-function unreadReason(index: readonly JudgeIndexEntry[], read: ReadonlyArray<JudgeVerdict | UnreadVerdict>): string {
+const NOT_JUDGED = "The text was not judged on these claims, so nothing was revised.";
+const NOT_CONFIRMED = "An earlier reading of this document refused these claims, and a refusal counts only when two readings give it, so nothing was revised.";
+
+/** Names each invocation left unread: its judge, its model, why, and the claims, then `why` the run stops. No word of the reply is repeated. */
+function unreadReason(index: readonly JudgeIndexEntry[], read: ReadonlyArray<JudgeVerdict | UnreadVerdict>, why: string): string {
   const silent = new Map<string, { judge: string; claims: string[] }>();
   index.forEach(({ request, model, invocation_id }, slot) => {
     const verdict = read[slot];
@@ -75,7 +78,7 @@ function unreadReason(index: readonly JudgeIndexEntry[], read: ReadonlyArray<Jud
   });
   const judges = [...silent.values()].map(({ judge, claims }) =>
     `${judge} gave no readable verdict on ${claims.join(", ")} in ${REVIEW_REPLY_RETRIES + 1} replies`);
-  return judges.join("; ") + ". The text was not judged on these claims, so nothing was revised.";
+  return `${judges.join("; ")}. ${why}`;
 }
 
 /** Whether every judge invocation has an accepted receipt on its own route, and no other invocation was answered. */
@@ -103,8 +106,8 @@ function readPlanningReplies(state: PipelineState, routing: PlanningRequest, pla
   });
   if (verdicts.every((verdict) => verdict !== null)) return { verdicts };
   const count = (plan.retry?.count ?? 0) + 1;
-  if (count > REVIEW_REPLY_RETRIES) return stopUnread(state, unreadReason(index, read));
-  return askJudges(state, { ...plan, batch_id: verifyIds(state, count).batch_id, retry: { count, verdicts } }, slots, config);
+  if (count > REVIEW_REPLY_RETRIES) return stopUnread(state, unreadReason(index, read, plan.confirming ? NOT_CONFIRMED : NOT_JUDGED));
+  return askAgain(state, { ...plan, retry: { count, verdicts } }, slots, config);
 }
 
 /**

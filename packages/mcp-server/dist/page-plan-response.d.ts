@@ -24,14 +24,16 @@
  * measured size; the host calls the tool again with the same arguments and
  * `request_offset: next_offset` until `next_offset` is `null`.
  *
- * `claims` and `mechanical_claims` describe the whole plan, not a slice, so
- * they are returned once, on the page at offset 0, and left out of the
- * later pages, whose budget goes to judge requests.
+ * Each claim is returned once in `claims`, on the page of its first judge
+ * request: its evidence is a whole section (verification/claim-evidence.ts),
+ * so the claims of a plan may be as large as its requests. A claim without a
+ * judge is on the page at offset 0, with `mechanical_claims`.
  *
  * A request is never cut and its `context` is left as the planner built it:
  * the judges' input does not change. A page therefore overshoots only when
  * its first request does not fit on its own (on the page at offset 0: with
- * the claim lists), which happens once the document nears the budget. It is
+ * the claims without a judge), which happens once the document nears the
+ * budget, or half of it for a claim whose section is the whole document. It is
  * still returned whole, and the overshoot is observable: `final_chars >
  * budget_chars`. Sending the document once per plan instead of once per
  * request would remove that case, and changes what a host must assemble for
@@ -56,8 +58,8 @@ export interface PlanPageMarker {
     readonly budget_chars: number;
 }
 export interface PlanPage {
-    /** Present on the page at offset 0 only. */
-    readonly claims?: VerificationPlan["claims"];
+    /** The claims whose first judge request is on this page; on the page at offset 0, also those no judge reads. */
+    readonly claims: VerificationPlan["claims"];
     readonly judge_requests: VerificationPlan["judge_requests"];
     /** Present on the page at offset 0 only. */
     readonly mechanical_claims?: VerificationPlan["mechanical_claims"];
@@ -77,8 +79,8 @@ export declare function planWireText(value: PlanPage | PlanPageError): string;
  *                and nothing else).
  * postcondition: the returned page holds the judge requests
  *                [offset, offset + count) of the plan, each one unchanged,
- *                plus `claims` and `mechanical_claims` when offset is 0, and
- *                `__page.final_chars <= budgetChars` unless the request at
+ *                the claims they are the first to judge, `mechanical_claims`
+ *                and the claims without a judge when offset is 0, and `__page.final_chars <= budgetChars` unless the request at
  *                `offset` does not fit on its own page (count = 1, overshoot
  *                visible in `final_chars`). Following `next_offset` from 0
  *                visits every judge request exactly once, in order. A plan
