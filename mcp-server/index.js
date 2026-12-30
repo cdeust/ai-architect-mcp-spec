@@ -558,9 +558,9 @@ var require_codegen = __commonJS({
     };
     Else.kind = "else";
     var If = class _If extends BlockNode2 {
-      constructor(condition, nodes) {
+      constructor(condition2, nodes) {
         super(nodes);
-        this.condition = condition;
+        this.condition = condition2;
       }
       render(opts) {
         let code2 = `if(${this.condition})` + super.render(opts);
@@ -823,8 +823,8 @@ var require_codegen = __commonJS({
         return new code_1._Code(code2);
       }
       // `if` clause (or statement if `thenBody` and, optionally, `elseBody` are passed)
-      if(condition, thenBody, elseBody) {
-        this._blockNode(new If(condition));
+      if(condition2, thenBody, elseBody) {
+        this._blockNode(new If(condition2));
         if (thenBody && elseBody) {
           this.code(thenBody).else().code(elseBody).endIf();
         } else if (thenBody) {
@@ -835,8 +835,8 @@ var require_codegen = __commonJS({
         return this;
       }
       // `else if` clause - invalid without `if` or after `else` clauses
-      elseIf(condition) {
-        return this._elseNode(new If(condition));
+      elseIf(condition2) {
+        return this._elseNode(new If(condition2));
       }
       // `else` clause - only valid after `if` or `else if` clauses
       else() {
@@ -1703,11 +1703,11 @@ var require_defaults = __commonJS({
         (0, util_1.checkStrictMode)(it, `default is ignored for: ${childData}`);
         return;
       }
-      let condition = (0, codegen_1._)`${childData} === undefined`;
+      let condition2 = (0, codegen_1._)`${childData} === undefined`;
       if (opts.useDefaults === "empty") {
-        condition = (0, codegen_1._)`${condition} || ${childData} === null || ${childData} === ""`;
+        condition2 = (0, codegen_1._)`${condition2} || ${childData} === null || ${childData} === ""`;
       }
-      gen.if(condition, (0, codegen_1._)`${childData} = ${(0, codegen_1.stringify)(defaultValue)}`);
+      gen.if(condition2, (0, codegen_1._)`${childData} = ${(0, codegen_1.stringify)(defaultValue)}`);
     }
   }
 });
@@ -2631,11 +2631,11 @@ var require_validate = __commonJS({
           this.errsCount = it.gen.const("_errs", names_1.default.errors);
         }
       }
-      result(condition, successAction, failAction) {
-        this.failResult((0, codegen_1.not)(condition), successAction, failAction);
+      result(condition2, successAction, failAction) {
+        this.failResult((0, codegen_1.not)(condition2), successAction, failAction);
       }
-      failResult(condition, successAction, failAction) {
-        this.gen.if(condition);
+      failResult(condition2, successAction, failAction) {
+        this.gen.if(condition2);
         if (failAction)
           failAction();
         else
@@ -2652,28 +2652,28 @@ var require_validate = __commonJS({
             this.gen.else();
         }
       }
-      pass(condition, failAction) {
-        this.failResult((0, codegen_1.not)(condition), void 0, failAction);
+      pass(condition2, failAction) {
+        this.failResult((0, codegen_1.not)(condition2), void 0, failAction);
       }
-      fail(condition) {
-        if (condition === void 0) {
+      fail(condition2) {
+        if (condition2 === void 0) {
           this.error();
           if (!this.allErrors)
             this.gen.if(false);
           return;
         }
-        this.gen.if(condition);
+        this.gen.if(condition2);
         this.error();
         if (this.allErrors)
           this.gen.endIf();
         else
           this.gen.else();
       }
-      fail$data(condition) {
+      fail$data(condition2) {
         if (!this.$data)
-          return this.fail(condition);
+          return this.fail(condition2);
         const { schemaCode } = this;
-        this.fail((0, codegen_1._)`${schemaCode} !== undefined && (${(0, codegen_1.or)(this.invalid$data(), condition)})`);
+        this.fail((0, codegen_1._)`${schemaCode} !== undefined && (${(0, codegen_1.or)(this.invalid$data(), condition2)})`);
       }
       error(append, errorParams, errorPaths) {
         if (errorParams) {
@@ -27049,10 +27049,10 @@ function generateObjectCheck(doc, ctx, schema, accessor, buildsValue = true) {
   if (catchall) {
     const catchallType = catchall._zod.def.type;
     if (catchallType === "never") {
-      const condition = keys.map((k) => `k !== ${esc(k)}`).join(" && ") || "true";
+      const condition2 = keys.map((k) => `k !== ${esc(k)}`).join(" && ") || "true";
       doc.write(`for (const k in ${accessor}) {`);
       doc.indented((d) => {
-        d.write(`if (${condition}) return INVALID;`);
+        d.write(`if (${condition2}) return INVALID;`);
       });
       doc.write(`}`);
     } else if ((catchallType === "unknown" || catchallType === "any") && !catchall._zod.def.checks?.length) {
@@ -39875,7 +39875,7 @@ var SubagentResponseSchema = external_exports.object({
 });
 
 // packages/core/dist/utils/fences.js
-var FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)$/;
+var FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)/;
 function opensBlock(fence2) {
   return fence2[1][0] !== "`" || !fence2[2].includes("`");
 }
@@ -39896,47 +39896,42 @@ function fenceReader() {
 }
 
 // packages/core/dist/utils/code-ranges.js
-function codeMarks(runs2) {
+function* codeMarks(paragraph2, offset) {
+  const runs2 = Array.from(paragraph2.matchAll(/`+/g), ({ 0: { length }, index: index2 }) => ({ start: offset + index2, length }));
+  const nextOfLength = /* @__PURE__ */ new Map();
   const closers = /* @__PURE__ */ new Map();
-  const closerOf = runs2.map(() => -1);
-  for (let at = runs2.length - 1; at >= 0; at -= 1) {
-    const { start, end } = runs2[at];
-    closerOf[at] = closers.get(end - start) ?? -1;
-    closers.set(end - start, at);
+  for (let at2 = runs2.length - 1; at2 >= 0; at2 -= 1) {
+    closers.set(at2, nextOfLength.get(runs2[at2].length));
+    nextOfLength.set(runs2[at2].length, at2);
   }
-  const marks = [];
-  for (let at = 0; at < runs2.length; at += 1) {
-    const closer = closerOf[at];
-    if (closer === -1)
-      continue;
-    marks.push({ start: runs2[at].start, end: runs2[closer].end });
-    at = closer;
+  let at = 0;
+  for (let run = runs2[at]; run !== void 0; run = runs2[at]) {
+    const closer = closers.get(at);
+    if (closer !== void 0) {
+      yield { start: run.start, end: runs2[closer].start + run.length };
+      at = closer;
+    }
+    at += 1;
   }
-  return marks;
 }
-function codeRanges(content) {
+function* codeParts(content) {
   const place = fenceReader();
-  const ranges = [];
-  let runs2 = [];
   let start = 0;
-  const endParagraph = () => {
-    ranges.push(...codeMarks(runs2));
-    runs2 = [];
-  };
+  let paragraph2 = 0;
   for (const line of content.split("\n")) {
     const outside = place(line) === "outside";
-    if (!outside || line.trim() === "")
-      endParagraph();
-    if (!outside)
-      ranges.push({ start, end: start + line.length });
-    for (const { 0: run, index: index2 } of outside ? line.matchAll(/`+/g) : []) {
-      runs2.push({ start: start + index2, end: start + index2 + run.length });
+    const end = start + line.length;
+    if (!outside || line.trim() === "") {
+      yield* codeMarks(content.slice(paragraph2, start), paragraph2);
+      paragraph2 = end;
     }
-    start += line.length + 1;
+    if (!outside)
+      yield { start, end };
+    start = end + 1;
   }
-  endParagraph();
-  return ranges;
+  yield* codeMarks(content.slice(paragraph2), paragraph2);
 }
+var codeRanges = (content) => Array.from(codeParts(content));
 
 // packages/core/dist/domain/data-model-statements.js
 var BLANK = String.raw`(?:\s|--(?:(?!\bCREATE\b)[^\n])*\n|\/\*(?:(?!\*\/|\bCREATE\b)[\s\S])*\*\/)`;
@@ -39960,34 +39955,19 @@ var NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
 var MARK_RE = /--[^\n]*|\/\*|'[^'\n]*'|"[^"\n]*"|;/g;
 var HIDDEN = String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"`;
 var HIDDEN_RE = new RegExp(HIDDEN, "g");
-function markReader(content) {
-  const lastClosed = content.lastIndexOf("*/");
-  const none = { start: content.length, end: content.length, ends: false };
-  let mark = none;
-  let since = Infinity;
-  const search = (from) => {
-    MARK_RE.lastIndex = from;
-    for (const { 0: found, index: start } of content.matchAll(MARK_RE)) {
-      if (found !== "/*")
-        return { start, end: start + found.length, ends: found === ";" };
-      if (start + 2 <= lastClosed)
-        return { start, end: content.indexOf("*/", start + 2) + 2, ends: false };
-    }
-    return none;
-  };
+function statementEnds(content) {
+  const closed = content.slice(0, content.lastIndexOf("*/") + 2);
   return (from) => {
-    if (from < since || from > mark.start) {
-      mark = search(from);
-      since = from;
+    MARK_RE.lastIndex = from;
+    for (let mark = MARK_RE.exec(content); mark !== null; mark = MARK_RE.exec(content)) {
+      if (mark[0] === ";")
+        return MARK_RE.lastIndex;
+      const close = mark[0] === "/*" ? closed.indexOf("*/", MARK_RE.lastIndex) : -1;
+      if (close !== -1)
+        MARK_RE.lastIndex = close + 2;
     }
-    return mark === none ? void 0 : mark;
+    return void 0;
   };
-}
-function statementEnd(nextMark, from) {
-  let mark = nextMark(from);
-  while (mark !== void 0 && !mark.ends)
-    mark = nextMark(mark.end);
-  return mark?.end;
 }
 function within(ranges) {
   let at = 0;
@@ -40015,14 +39995,14 @@ function* headers(content) {
   }
 }
 function* dataModelStatements(content) {
-  const nextMark = markReader(content);
+  const endOf = statementEnds(content);
   let from = 0;
   let counter = 0;
   let ends = true;
   for (const { parts, start, headerEnd } of headers(content)) {
     if (start < from)
       continue;
-    const end = ends ? statementEnd(nextMark, headerEnd) : void 0;
+    const end = ends ? endOf(headerEnd) : void 0;
     ends = end !== void 0;
     from = end ?? content.indexOf(";", start) + 1;
     if (from === 0)
@@ -40035,43 +40015,41 @@ function* dataModelStatements(content) {
 }
 function schemaDeclarations(content) {
   const all = Array.from(headers(content));
-  const nextMark = markReader(content);
   return all.map(({ kind, parts, start, headerEnd }, at) => {
-    const next = all[at + 1]?.start ?? content.length;
-    let mark = nextMark(headerEnd);
-    while (mark !== void 0 && !mark.ends && mark.end < next)
-      mark = nextMark(mark.end);
-    const end = mark?.ends ? Math.min(mark.end, next) : next;
-    return { kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: content.slice(start, end) };
+    const text4 = content.slice(start, all[at + 1]?.start);
+    const end = statementEnds(text4)(headerEnd - start);
+    return { kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: text4.slice(0, end) };
   });
 }
 var statementWords = (text4) => text4.replace(HIDDEN_RE, " ");
-var REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${PLAIN_NAME})`;
+var REFERENCE = String.raw`(?<![\p{L}\p{N}_$])REFERENCES\s+(${PLAIN_NAME})`;
+var KEY = String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)`;
 var DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
-var OTHER_KEY_RE = new RegExp(String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
+var HELD_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)`, "giu");
+var OTHER_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
 var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
-function alterations(content) {
-  const nextMark = markReader(content);
-  const ranges = [];
-  let end = 0;
-  for (const { 0: header, index: start } of content.matchAll(ALTERATION_RE)) {
-    if (start < end)
-      continue;
-    end = statementEnd(nextMark, start + header.length) ?? content.length;
-    ranges.push({ start, end });
+function* alterations(content) {
+  const endOf = statementEnds(content);
+  ALTERATION_RE.lastIndex = 0;
+  for (let found = ALTERATION_RE.exec(content); found !== null; found = ALTERATION_RE.exec(content)) {
+    const end = endOf(ALTERATION_RE.lastIndex) ?? content.length;
+    yield { start: found.index, end };
+    ALTERATION_RE.lastIndex = end;
   }
-  return ranges;
 }
 function foreignKeyTables(content) {
   const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table");
-  const declared2 = tables.flatMap(({ text: text4 }) => Array.from(text4.matchAll(DECLARED_KEY_RE), ([, written]) => written));
   const inTable = within(tables.map(({ start, text: text4 }) => ({ start, end: start + text4.length })));
-  const altered = within(alterations(content));
+  const altered = within([...alterations(content)]);
   const inCode = within(codeRanges(content));
-  const others = Array.from(content.matchAll(OTHER_KEY_RE), ({ 1: written, index: index2 }) => !inTable(index2) && (altered(index2) || inCode(index2)) ? written : void 0);
-  return [...declared2, ...others].flatMap((written) => {
-    const parts = nameParts(written ?? "");
-    return parts.length === 0 ? [] : [{ name: parts.join("."), ownName: parts.at(-1) }];
+  const declared2 = tables.flatMap(({ text: text4 }) => {
+    const keys = new Map([DECLARED_KEY_RE, HELD_KEY_RE].flatMap((pattern) => Array.from(text4.matchAll(pattern), ({ 1: written, index: index2 }) => [index2, written])));
+    return Array.from(keys.values());
+  });
+  const others = Array.from(content.matchAll(OTHER_KEY_RE)).filter(({ index: index2 }) => !inTable(index2) && [altered(index2), inCode(index2)].includes(true)).map(([, written]) => written);
+  return [...declared2, ...others].filter((written) => written !== void 0).map((written) => {
+    const parts = nameParts(written);
+    return { name: parts.join("."), ownName: parts.at(-1) };
   });
 }
 
@@ -40080,15 +40058,13 @@ var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(
 var OTHER_CAPITALS = { k: "\u212A", i: "\u0130" };
 var anyCase = (letters) => Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${OTHER_CAPITALS[letter] ?? ""}]`).join("");
 var writings = (word) => [word, word[0].toUpperCase() + word.slice(1), word.toUpperCase()];
-function term(keyword, ordinary = "") {
+function term(keyword, ...ordinary) {
   const letters = keyword.toLowerCase();
-  const endings = /* @__PURE__ */ new Map();
-  for (const word of ordinary.split(/\s+/).filter(Boolean)) {
+  const words = ordinary.flatMap((list2) => list2.match(/\S+/g)).flatMap((word) => {
     const at = word.indexOf(letters);
-    for (const written2 of writings(word))
-      endings.set(written2.slice(0, at), [...endings.get(written2.slice(0, at)) ?? [], written2.slice(at)]);
-  }
-  const holders = Array.from(endings, ([before, after]) => `(?<=${EDGE}${before})(?:${after.join("|")})${EDGE}`);
+    return writings(word).map((one) => ({ before: one.slice(0, at), after: one.slice(at) }));
+  });
+  const holders = Array.from(new Set(words.map(({ before }) => before)), (start) => `(?<=${EDGE}${start})(?:${words.filter(({ before }) => before === start).map(({ after }) => after).join("|")})${EDGE}`);
   const written = anyCase(letters);
   return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
 }
@@ -43839,20 +43815,13 @@ function sectionEvidence(lines) {
   const levels = headingLevels(lines);
   let heading2 = 0;
   const headings = levels.map((level, index2) => level === 0 ? heading2 : heading2 = index2);
-  const texts = /* @__PURE__ */ new Map();
-  return (index2) => {
-    const start = headings[index2];
-    const known = texts.get(start);
-    if (known !== void 0)
-      return known;
-    const level = levels[start];
-    let end = index2 + 1;
-    while (end < lines.length && (levels[end] === 0 || levels[end] > level))
+  const texts = new Map(Array.from(new Set(headings), (start) => {
+    let end = start + 1;
+    while (levels[end] === 0 || levels[end] > levels[start])
       end += 1;
-    const text4 = lines.slice(start, end).join("\n");
-    texts.set(start, text4);
-    return text4;
-  };
+    return [start, lines.slice(start, end).join("\n")];
+  }));
+  return (index2) => texts.get(headings[index2]);
 }
 function itemEvidence(lines, starts) {
   const items = new Set(starts);
@@ -43860,10 +43829,10 @@ function itemEvidence(lines, starts) {
   const stops = (index2) => items.has(index2) || levels[index2] !== 0;
   return (start) => {
     let before = start - 1;
-    while (before >= 0 && !stops(before))
+    while (!stops(before))
       before -= 1;
     let end = start + 1;
-    while (end < lines.length && !stops(end))
+    while (!stops(end))
       end += 1;
     return lines.slice(items.has(before) ? start : before + 1, end).join("\n");
   };
@@ -43895,7 +43864,7 @@ function evidenceAt(content) {
 function definitionClaims({ content, section_type }, boundary, claim_type, label) {
   const claims = [];
   const lines = linesOf(content);
-  const evidence2 = itemEvidence(lines, lines.flatMap((line, index2) => boundary.test(line) ? [index2] : []));
+  const evidence2 = itemEvidence(lines, Array.from(lines.keys()).filter((index2) => boundary.test(lines[index2])));
   for (const [index2, line] of lines.entries()) {
     const definition = parseClaimDefinition(line, boundary);
     if (!definition)
@@ -44346,12 +44315,12 @@ var MECHANICAL_METHOD_MARKERS = [
   /\baucune occurrence\b/i,
   /\bcheck ?sum\b|\bsha256\b/i
 ];
-var ownWords = ({ claim_type, evidence: evidence2, claim_id }) => claim_type === "acceptance_criteria_completeness" ? acceptanceProseEvidence(evidence2, claim_id) : [];
+var ownWords = ({ text: text4, evidence: evidence2, claim_id }) => [text4, ...acceptanceProseEvidence(evidence2, claim_id)];
 function classifyClaimTier(claim2) {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
     return "subjective";
   }
-  return [claim2.text, ...ownWords(claim2)].some((text4) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text4))) ? "mechanical" : "subjective";
+  return ownWords(claim2).some((text4) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text4))) ? "mechanical" : "subjective";
 }
 
 // packages/verification/dist/mechanical-verdict.js
@@ -53069,15 +53038,15 @@ function parsePublication(statement) {
   const conditional = CONDITIONAL_POLICY.exec(statement);
   if (!conditional)
     return;
-  const [, condition, instruction] = conditional;
+  const [, condition2, instruction] = conditional;
   const publication = PUBLICATION.exec(instruction.trimStart().replace(/\.$/, ""));
   if (!publication)
     return;
   const [, prohibition, target] = publication;
   const object3 = target.replace(/ automatically$/i, "");
   return {
-    condition,
-    key: `${condition}
+    condition: condition2,
+    key: `${condition2}
 ${object3}`,
     target: object3,
     direction: prohibition === void 0 ? "publish" : "refuse",
@@ -53112,12 +53081,12 @@ function checkPublicationPolicy(sections) {
   const findings = [];
   for (const [section, { type, content }] of sections.entries()) {
     for (const { label, statement, policy: publication } of readPublicationPolicies(content, type)) {
-      const { condition, key, direction, automatic } = publication;
+      const { condition: condition2, key, direction, automatic } = publication;
       if (reported.has(key))
         continue;
       const against = oppositeSource(observed, publication, section);
       if (against) {
-        findings.push(makeViolation("contradictory_publication_policy", null, `Conflicting publication instructions for ${condition}: ${against.label} says "${against.statement}"; ${label} says "${statement}".`, statement));
+        findings.push(makeViolation("contradictory_publication_policy", null, `Conflicting publication instructions for ${condition2}: ${against.label} says "${against.statement}"; ${label} says "${statement}".`, statement));
         reported.add(key);
       } else {
         const samePolarity = `${direction}
@@ -54027,8 +53996,9 @@ function checkNoAnyCodable(content, sectionType) {
   return findPatternViolations(/\bAny(?:Codable|Encodable|Decodable|JSON)\b/g, content, "no_any_codable", sectionType, "Found prohibited AnyCodable/AnyEncodable/AnyDecodable/AnyJSON type");
 }
 var CLOCK_RE = /\b(?:NOW\s*\(\s*\)|CURRENT_TIMESTAMP\b)/i;
+var condition = (words) => words.slice(words.search(/\bWHERE\b/i));
 function checkNoNowInPartialIndexes(content, sectionType) {
-  return schemaDeclarations(content).filter(({ kind, text: text4 }) => kind === "index" && CLOCK_RE.test(statementWords(text4).split(/\bWHERE\b/i).slice(1).join(" "))).map(({ text: text4 }) => makeViolation("no_now_in_partial_indexes", sectionType, "NOW()/CURRENT_TIMESTAMP in partial index WHERE clause \u2014 evaluated once at creation, not at query time", excerpt(text4)));
+  return schemaDeclarations(content).filter(({ kind, text: text4 }) => kind === "index" && CLOCK_RE.test(condition(statementWords(text4)))).map(({ text: text4 }) => makeViolation("no_now_in_partial_indexes", sectionType, "NOW()/CURRENT_TIMESTAMP in partial index WHERE clause \u2014 evaluated once at creation, not at query time", excerpt(text4)));
 }
 function names(text4, name325) {
   const escaped = name325.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -54038,7 +54008,7 @@ function checkNoOrphanDDL(content, sectionType) {
   return schemaDeclarations(content).filter(({ kind, ownName, start, headerEnd }) => kind === "type" && !names(content.slice(0, start), ownName) && !names(content.slice(headerEnd), ownName)).map(({ name: name325 }) => makeViolation("no_orphan_ddl", sectionType, `Type '${name325}' is defined but never referenced by any table or column`, `CREATE TYPE/ENUM ${name325}`));
 }
 function checkFKReferencesExist(content, sectionType) {
-  const tables = new Set(schemaDeclarations(content).flatMap(({ kind, ownName }) => kind === "table" ? [ownName.toLowerCase()] : []));
+  const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
   if (tables.size === 0)
     return [];
   return foreignKeyTables(content).filter(({ ownName }) => !tables.has(ownName.toLowerCase())).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
@@ -89759,25 +89729,25 @@ var name217 = "ConditionalNode";
 var dependencies217 = ["Node"];
 var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_ref) => {
   var Node2 = _ref.Node;
-  function testCondition(condition) {
-    if (typeof condition === "number" || typeof condition === "boolean" || typeof condition === "string") {
-      return !!condition;
+  function testCondition(condition2) {
+    if (typeof condition2 === "number" || typeof condition2 === "boolean" || typeof condition2 === "string") {
+      return !!condition2;
     }
-    if (condition) {
-      if (isBigNumber(condition)) {
-        return !condition.isZero();
+    if (condition2) {
+      if (isBigNumber(condition2)) {
+        return !condition2.isZero();
       }
-      if (isComplex(condition)) {
-        return !!(condition.re || condition.im);
+      if (isComplex(condition2)) {
+        return !!(condition2.re || condition2.im);
       }
-      if (isUnit(condition)) {
-        return !!condition.value;
+      if (isUnit(condition2)) {
+        return !!condition2.value;
       }
     }
-    if (condition === null || condition === void 0) {
+    if (condition2 === null || condition2 === void 0) {
       return false;
     }
-    throw new TypeError('Unsupported type of condition "' + typeOf(condition) + '"');
+    throw new TypeError('Unsupported type of condition "' + typeOf(condition2) + '"');
   }
   class ConditionalNode2 extends Node2 {
     /**
@@ -89790,9 +89760,9 @@ var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_
      * @constructor ConditionalNode
      * @extends {Node}
      */
-    constructor(condition, trueExpr, falseExpr) {
+    constructor(condition2, trueExpr, falseExpr) {
       super();
-      if (!isNode(condition)) {
+      if (!isNode(condition2)) {
         throw new TypeError("Parameter condition must be a Node");
       }
       if (!isNode(trueExpr)) {
@@ -89801,7 +89771,7 @@ var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_
       if (!isNode(falseExpr)) {
         throw new TypeError("Parameter falseExpr must be a Node");
       }
-      this.condition = condition;
+      this.condition = condition2;
       this.trueExpr = trueExpr;
       this.falseExpr = falseExpr;
     }
@@ -89865,10 +89835,10 @@ var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_
     _toString(options) {
       var parenthesis = options && options.parenthesis ? options.parenthesis : "keep";
       var precedence = getPrecedence(this, parenthesis, options && options.implicit);
-      var condition = this.condition.toString(options);
+      var condition2 = this.condition.toString(options);
       var conditionPrecedence = getPrecedence(this.condition, parenthesis, options && options.implicit);
       if (parenthesis === "all" || this.condition.type === "OperatorNode" || conditionPrecedence !== null && conditionPrecedence <= precedence) {
-        condition = "(" + condition + ")";
+        condition2 = "(" + condition2 + ")";
       }
       var trueExpr = this.trueExpr.toString(options);
       var truePrecedence = getPrecedence(this.trueExpr, parenthesis, options && options.implicit);
@@ -89880,7 +89850,7 @@ var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_
       if (parenthesis === "all" || this.falseExpr.type === "OperatorNode" || falsePrecedence !== null && falsePrecedence <= precedence) {
         falseExpr = "(" + falseExpr + ")";
       }
-      return condition + " ? " + trueExpr + " : " + falseExpr;
+      return condition2 + " ? " + trueExpr + " : " + falseExpr;
     }
     /**
      * Get a JSON representation of the node
@@ -89918,10 +89888,10 @@ var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_
     _toHTML(options) {
       var parenthesis = options && options.parenthesis ? options.parenthesis : "keep";
       var precedence = getPrecedence(this, parenthesis, options && options.implicit);
-      var condition = this.condition.toHTML(options);
+      var condition2 = this.condition.toHTML(options);
       var conditionPrecedence = getPrecedence(this.condition, parenthesis, options && options.implicit);
       if (parenthesis === "all" || this.condition.type === "OperatorNode" || conditionPrecedence !== null && conditionPrecedence <= precedence) {
-        condition = '<span class="math-parenthesis math-round-parenthesis">(</span>' + condition + '<span class="math-parenthesis math-round-parenthesis">)</span>';
+        condition2 = '<span class="math-parenthesis math-round-parenthesis">(</span>' + condition2 + '<span class="math-parenthesis math-round-parenthesis">)</span>';
       }
       var trueExpr = this.trueExpr.toHTML(options);
       var truePrecedence = getPrecedence(this.trueExpr, parenthesis, options && options.implicit);
@@ -89933,7 +89903,7 @@ var createConditionalNode = /* @__PURE__ */ factory(name217, dependencies217, (_
       if (parenthesis === "all" || this.falseExpr.type === "OperatorNode" || falsePrecedence !== null && falsePrecedence <= precedence) {
         falseExpr = '<span class="math-parenthesis math-round-parenthesis">(</span>' + falseExpr + '<span class="math-parenthesis math-round-parenthesis">)</span>';
       }
-      return condition + '<span class="math-operator math-conditional-operator">?</span>' + trueExpr + '<span class="math-operator math-conditional-operator">:</span>' + falseExpr;
+      return condition2 + '<span class="math-operator math-conditional-operator">?</span>' + trueExpr + '<span class="math-operator math-conditional-operator">:</span>' + falseExpr;
     }
     /**
      * Get LaTeX representation
@@ -93233,13 +93203,13 @@ var createParse = /* @__PURE__ */ factory(name228, dependencies228, (_ref) => {
       var prev = state.conditionalLevel;
       state.conditionalLevel = state.nestingLevel;
       getTokenSkipNewline(state);
-      var condition = node2;
+      var condition2 = node2;
       var trueExpr = parseAssignment(state);
       if (state.token !== ":") throw createSyntaxError(state, "False part of conditional expression expected");
       state.conditionalLevel = null;
       getTokenSkipNewline(state);
       var falseExpr = parseAssignment(state);
-      node2 = new ConditionalNode2(condition, trueExpr, falseExpr);
+      node2 = new ConditionalNode2(condition2, trueExpr, falseExpr);
       state.conditionalLevel = prev;
     }
     return node2;
@@ -99121,8 +99091,8 @@ function createComplexEigs(_ref) {
             c = divideScalar2(c, radixSq);
             f = divideScalar2(f, radix);
           }
-          var condition = smaller2(divideScalar2(addScalar2(c, rowNorm), f), multiplyScalar2(addScalar2(colNorm, rowNorm), 0.95));
-          if (condition) {
+          var condition2 = smaller2(divideScalar2(addScalar2(c, rowNorm), f), multiplyScalar2(addScalar2(colNorm, rowNorm), 0.95));
+          if (condition2) {
             last = false;
             var g = divideScalar2(1, f);
             for (var _j = 0; _j < N; _j++) {
