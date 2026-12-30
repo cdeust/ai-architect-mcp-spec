@@ -53,7 +53,7 @@ describe("schemaDeclarations", () => {
   });
 });
 
-it.each(["\\n", "\\r", "\\t"])("reads a declaration after the blank %j that a string of a program writes", (blank) => {
+it.each(["\\n", "\\r", "\\t", "$$", "$q$"])("reads a declaration after %j, that a program writes", (blank) => {
   expect(schemaDeclarations(`run("BEGIN;${blank}CREATE TABLE a (b int);${blank}CREATE TABLE c (d int);${blank}xCREATE TABLE e (f int)")`).map(({ name }) => name)).toEqual(["a", "c"]);
 });
 
@@ -65,6 +65,7 @@ describe("statementWords", () => {
 
 describe("foreignKeyTables", () => {
   const keys = (content: string) => Array.from(foreignKeyTables(content));
+  const sql = (code: string) => `\`\`\`sql\n${code}\n\`\`\``;
   it("reads those of the declared and of the altered tables", () => {
     expect(keys("ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES s.\"B c\" (id);\nCREATE TABLE d (e int REFERENCES e, f int REFERENCES f);"))
       .toEqual([{ name: "s.B c", parts: ["s", "B c"] }, { name: "e", parts: ["e"] }, { name: "f", parts: ["f"] }]);
@@ -86,13 +87,13 @@ describe("foreignKeyTables", () => {
       `ALTER TABLE a ADD b int REFERENCES c ${after};`, `run("CREATE TABLE a (d int, "\n  "b int REFERENCES c ${after})")`, `- b: int REFERENCES c ${after}`,
     ]),
     "| b | int | REFERENCES c(id) |", "- b: int references c (id, \"d e\")", "b references c\n( id )", "The change REFERENCES c.", "One that REFERENCES c. Another one.", "CREATE TYPE t AS (a int REFERENCES c);",
-    "| b | -- | REFERENCES c |", "`a--` REFERENCES c", "'--' REFERENCES c", "\"--\" REFERENCES c", "\"d int, -- e\\n b int REFERENCES c\"", "\"d text DEFAULT 'http://x', b int REFERENCES c\"",
+    "| b | -- | REFERENCES c |", "- b (int) -- REFERENCES c(id)", ...["| -- | REFERENCES c", "'--' REFERENCES c", "\"--\" REFERENCES c", "/`--` REFERENCES c", "-- REFERENCES\nREFERENCES c"].map(sql), "\"d int, -- e\\n b int REFERENCES c\"", "\"d text DEFAULT 'http://x', b int REFERENCES c\"",
     "\"d int,\\nREFERENCES c\"", "\"d int,\\r\\n\\tREFERENCES c\"", "\"d int,\\rREFERENCES c\"",
-    "Files of src/* REFERENCES c and lib/*/d", "/* d REFERENCES c", "/* d /* e */ REFERENCES c", "'/**//**/REFERENCES c", "GET /* serves d.\n\t \nREFERENCES c; */5", "/* d */ REFERENCES c /* e */", "```sql\nCREATE TABLE a (b text DEFAULT 'references c or d');\n```",
+    ...["Files of src/* REFERENCES c and lib/*/d", "/* d REFERENCES c", "/* d /* e */ REFERENCES c", "'/**//**/REFERENCES c", "GET /* serves d.\n\t \nREFERENCES c; */5", "/* REFERENCES d */ REFERENCES c"].map(sql), "$$CREATE TABLE a (b int);$$ $q$REFERENCES c$q$", "/* d */ REFERENCES c /* e */", "```sql\nCREATE TABLE a (b text DEFAULT 'references c or d');\n```",
   ])("reads the one of %j", (content) => expect(keys(content)).toEqual([{ name: "c", parts: ["c"] }]));
 
   it.each([
-    ["REFERENCES the (id)", "the"], ["REFERENCES theme", "theme"], ["REFERENCES a, b", "a"], ["REFERENCES users.id", "users.id"], ["REFERENCES \"$d\"", undefined], ["REFERENCES `d`", "d"], ["REFERENCES [d]", "d"],
+    ["REFERENCES the (id)", "the"], ["references s.`d` (id)", "s.d"], ["REFERENCES d$$", "d"], ["REFERENCES d$q$", "d"], ["REFERENCES d$q", "d$q"], ["REFERENCES theme", "theme"], ["REFERENCES a, b", "a"], ["REFERENCES users.id", "users.id"], ["REFERENCES \"$d\"", undefined], ["REFERENCES `d`", "d"], ["REFERENCES [d]", "d"],
   ])("reads in %j the table %j", (content, name) => expect(keys(content).map((key) => key.name)).toEqual(name === undefined ? [] : [name]));
 
   it.each([
@@ -101,11 +102,13 @@ describe("foreignKeyTables", () => {
   ])("reads no table before %j", (word) => expect(keys(`CREATE TABLE a (b int REFERENCES ${word} x); references ${word} x`)).toEqual([]));
 
   it.each([
-    "ALTER TABLE statements are run by hand, one that references c;", "CREATE TYPE t AS (a int references c);", "CREATE TABLE a (my_REFERENCES c, $REFERENCES c);",
+    "ALTER TABLE statements are run by hand, one that references c;", "CREATE TYPE t AS (a int references c);", "CREATE TABLE a (my_REFERENCES c, 1REFERENCES c);",
     "It references users.", "References users.", "It references c, then `d`.", "It references c; CREATE TABLE a (b int);", "CREATE VIEW v AS SELECT 1 references c;", "The mark `b int`references users;", "The ALTER TABLE a ADD step references the runbook;", "It references c (its (owner)).", "It references c ().", "It references c (d",
-    "ALTER TABLE a ADD b int; The change references c.", "ALTER TABLE a ADD b int -- REFERENCES c\n;", "CREATE TABLE a (éREFERENCES c);", "// REFERENCES c", "a: // REFERENCES c", "REFERENCES",
+    "ALTER TABLE a ADD b int; The change references c.", "ALTER TABLE a ADD b int -- REFERENCES c\n;", "CREATE TABLE a (éREFERENCES c);", "REFERENCES",
     "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).",
-    "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```", "(/* REFERENCES c */", "/* d\n\te\n REFERENCES c */", "a,/* REFERENCES c */", "a;/* REFERENCES c */", ")/* REFERENCES c */",
+    "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```", ...["(/* REFERENCES c */", "/* d\n\te\n REFERENCES c */", "a,/* REFERENCES c */", "a;/* REFERENCES c */", ")/* REFERENCES c */", "// REFERENCES c", "a: // REFERENCES c", "-- REFERENCES c"].map(sql),
+    "```sql\nCREATE TABLE a (b int)\n```\nIt references c.", "```sql\nALTER TABLE a ADD b int\n```\nIt references c.",
+    "It references `c` (int).", "It references [c](d).", "It references \"c\" (d).", ...["$c (id)", "\" + c + \" (id)", "` + c + ` (id)", "[${c}] (id)"].map((name) => sql(`b int REFERENCES ${name}`)),
   ])("reads none in %j", (content) => expect(keys(content)).toEqual([]));
 });
 
@@ -118,7 +121,7 @@ it("ends a declaration at the first semicolon there is, once a search found none
 // Read again for each mark, these texts would take minutes: the test would end by its time.
 it.each([
   ["comments never closed", `CREATE TABLE a (${"/* b ".repeat(200_000)}`], ["comments, the first one alone closed", `CREATE TABLE a (/* b */${"/* b ".repeat(200_000)}`],
-  ["comments after a written line end", "\\nCREATE TABLE a -- ".repeat(20_000)], ["comments never closed after a key", "REFERENCES the /* a ".repeat(100_000)],
+  ["comments after a written line end", "\\nCREATE TABLE a -- ".repeat(20_000)], ["comments never closed after a key", "REFERENCES the /* a ".repeat(100_000)], ["dashes", "- ----".repeat(100_000)], ["comments in code", `\`\`\`sql\n${"/* a -- b ".repeat(100_000)}`],
   ["changes of tables that nothing ends", "ALTER TABLE a ADD b int\n".repeat(50_000)],
 ])("reads once a text of many %s", (_, content) => {
   expect(Array.from(foreignKeyTables(content))).toEqual([]);

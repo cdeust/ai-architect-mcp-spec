@@ -23,7 +23,7 @@ describe("no_orphan_ddl", () => {
 
   it.each([
     ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s text);", "status"], ["CREATE ENUM Status ('a');", "Status"], ["EXECUTE 'CREATE TYPE quoted AS ENUM (1);'", "quoted"],
-    ["CREATE TYPE status AS ENUM ('a')\n```\nEnd.", "status"], ["CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE public.t (s int);", "public.status"],
+    ["CREATE TYPE status AS ENUM ('a')\n```\nEnd.", "status"], ["DO $$CREATE TYPE status AS ENUM ('a')$$;", "status"], ["CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE public.t (s int);", "public.status"],
     ["CREATE TYPE état AS ENUM ('a');\nCREATE TABLE t (préétat int, états int);", "état"], ["CREATE TYPE \"a.b\" AS ENUM ('a');\nCREATE TABLE t (s axb);", "a.b"],
     ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (status_id int, my_status int, status$ int);", "status"],
   ])("finds the type %j never uses", (content, name) => {
@@ -46,7 +46,8 @@ describe("fk_references_exist", () => {
     `${users}CREATE TABLE o (note text DEFAULT 'it references the user', u int REFERENCES users);`,
     `${users}ALTER TABLE users ADD COLUMN n int; Each order references ghosts, by its number.`,
     `${users}ALTER TABLE users ADD note text DEFAULT 'a;b'; Each order references ghosts, by its number.`,
-    `${users}| user | uuid | REFERENCES users.id |`, `${users}Every REFERENCES clause names a table; the key REFERENCES users. Ghosts have none.`,
+    ...["users.id", "`users.id`", "`users(id)`", "`users (id)`", "`public.users`"].map((name) => `${users}| user | uuid | REFERENCES ${name} |`),
+    `${users}\`orders.user_id\` references \`users.id\` (uuid), \`tenant_id\` (text) and references [FR-001](requirements).`, "SELECT run($$CREATE TABLE users (id int);$$);\nCREATE TABLE o (u int REFERENCES users (id));", `${users}Every REFERENCES clause names a table; the key REFERENCES users. Ghosts have none.`,
   ])("finds none in %j", (content) => expect(foreign(content)).toEqual([]));
 
   it.each([
@@ -66,6 +67,7 @@ describe("fk_references_exist", () => {
     ...["UNIQUE", "PRIMARY KEY", "CHECK (u > 0)", "DEFAULT 1"].flatMap((after): [string, string[]][] => [
       [`\`\`\`sql\n${users}ALTER TABLE users ADD COLUMN g int REFERENCES ghosts ${after};\n\`\`\``, ["ghosts"]], [`run("CREATE TABLE users (id int, "\n  "g int REFERENCES ghosts ${after})")`, ["ghosts"]],
     ]),
+    [`${users}- user_id (uuid) -- REFERENCES ghosts(id)`, ["ghosts"]], [`${users}| user_id | REFERENCES \`ghosts(id)\` |`, ["ghosts(id)"]],
     [`${users}| user_id | uuid | REFERENCES ghosts(id) |`, ["ghosts"]], [`${users}- user_id: uuid NOT NULL REFERENCES ghosts(id)`, ["ghosts"]], [`${users}- user_id: uuid references ghosts (id)`, ["ghosts"]],
     [`run("CREATE TABLE users (n text DEFAULT 'http://x', "\n  "u text DEFAULT 'http://x', g int REFERENCES ghosts (id))")`, ["ghosts"]],
   ])("finds the tables %j never creates", (content, names) => {

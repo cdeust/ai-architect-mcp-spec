@@ -28,19 +28,21 @@
  */
 import { codeRanges, type CodeRange } from "../utils/code-ranges.js";
 
-/** Where a word starts: after what no word holds, or after a line end that a string of a program writes `\n`. */
-const WORD_START = String.raw`(?:(?<![\p{L}\p{N}_$])|(?<=\\[nrt]))`;
+/** Where a word starts: after what no word holds, a dollar quote included (`$$CREATE`), or after a line end that a string of a program writes `\n`. */
+const WORD_START = String.raw`(?:(?<![\p{L}\p{N}_])|(?<=\\[nrt]))`;
 const CREATE = String.raw`${WORD_START}CREATE\b`;
 const BLANK = String.raw`(?:\s|--(?:(?!${CREATE})[^\n])*\n|\/\*(?:(?!\*\/|${CREATE})[\s\S])*\*\/)`;
 /** `words` with each space between them written as SQL reads it: one blank or more. */
 const sql = (words: string): string => words.replaceAll(" ", `${BLANK}+`);
 
-const NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
+/** A name without quotes; the dollar quote that ends the string holding it (`users$$`) is no part of it. */
+const PLAIN_PART = String.raw`(?:[\p{L}\p{N}_]|\$(?![\p{L}\p{N}_]*\$))+`;
+const NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|${PLAIN_PART})`;
 const NO_CREATE = String.raw`(?!${CREATE})`;
 /** A quoted name that does not hold the word: from inside another, a comment may hide a quote (`"CREATE TABLE x --"`), and each `CREATE` would read through all the next ones. */
 const QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
 const nameWith = (blank: string, next: string): string => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
-const NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|[\p{L}\p{N}_$]+)`);
+const NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|${PLAIN_PART})`);
 /** A name out of a statement, where no comment is a blank. */
 const PLAIN_NAME = nameWith(String.raw`\s`, NAME_PART);
 const MODIFIERS = sql(String.raw`(?:(?:OR REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED) )*`);
@@ -188,19 +190,18 @@ export function schemaDeclarations(content: string): SchemaDeclaration[] {
 /** `text` with a blank for each comment, string and quoted name: the words of the statement alone. */
 export const statementWords = (text: string): string => text.replace(HIDDEN_RE, " ");
 
-/** Between names, the only words that are no table: those of a sentence about keys, and what stands where a program puts a name together. */
-const NO_TABLE = String.raw`(?:the|this|that|these|those|its|their|each|every|any|all|an|no|and|or|to|from|in|on|of|for|with|by|is|are|clauses?|constraints?)\b|\$|["\x60][^\p{L}\p{N}_]`;
+/** What a program puts a name together with: no table is named there. */
+const COMPOSED = String.raw`\$|["\x60[][^\p{L}\p{N}_]`;
+/** The words of a sentence about keys, no table unless columns follow. */
+const SENTENCE = String.raw`(?:the|this|that|these|those|its|their|each|every|any|all|an|no|and|or|to|from|in|on|of|for|with|by|is|are|clauses?|constraints?)\b`;
 /** The columns a key names, between parentheses. */
 const KEY_COLUMNS = String.raw`\s*\(\s*${NAME_PART}(?:\s*,\s*${NAME_PART})*\s*\)`;
 /** A name with no blank around its dots: the one that ends a sentence starts no other part. */
 const KEY_NAME = String.raw`${NAME_PART}(?:\.${NAME_PART})*`;
-/** `REFERENCES` and a table, with its columns or not. */
-const KEY = String.raw`${WORD_START}(?<word>REFERENCES)\s+(?=(?<columns>${KEY_NAME}${KEY_COLUMNS})|(?!${NO_TABLE}))(?<table>${KEY_NAME})`;
-/** A comment to the end of its line, or before it to what may end the string or the cell that holds it; the slashes of an address, or after a star, open none. */
-const LINE_COMMENT = String.raw`(?:--|(?<![:*])\/\/)(?:(?!\\n)[^\n'"\x60|])*`;
-/** A comment that is closed before a blank line; the mark inside a path (`src/*`) opens none. */
-const BLOCK_COMMENT = String.raw`(?<![^\s(),;])\/\*(?:(?!\*\/|\/\*|\n[^\S\n]*\n)[\s\S])*\*\/`;
-const KEY_RE = new RegExp(`${KEY}|${LINE_COMMENT}|${BLOCK_COMMENT}`, "giu");
+/** `REFERENCES` and a table, with its columns or not, or the mark that opens a comment; the slashes of an address, or after a star, open none, nor does the mark inside a path (`src/*`). */
+const KEY_RE = new RegExp(String.raw`${WORD_START}(?<word>REFERENCES)(?=\s+(?!${COMPOSED})(?=(?<columns>${KEY_NAME}${KEY_COLUMNS})|(?!${SENTENCE}))(?<table>${KEY_NAME}))|--|(?<![:*])\/\/|(?<![^\s(),;])\/\*`, "giu");
+/** A comment: a line, or what comes before what may end the string or the cell that holds it; or a block closed before a blank line. */
+const COMMENT_RE = /(?:--|\/\/)(?:(?!\\n)[^\n'"\x60|])*|\/\*(?:(?!\*\/|\/\*|\n[^\S\n]*\n)[\s\S])*\*\//y;
 const ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 
 /** The statements of `content` that add to a table, in order, each read from the end of the one before; one without a semicolon goes on to the end. */
@@ -216,22 +217,33 @@ function* alterations(content: string): Generator<CodeRange> {
 
 /**
  * The tables the foreign keys of `content` name, in order. Every `REFERENCES`
- * and a name is one, wherever it stands and whatever follows, but in a comment,
- * before a word that names no table (NO_TABLE), and in a sentence: out of
- * code, of a table and of a statement that alters one, in small letters and
- * without columns ("each order references users").
+ * and a name is one, wherever it stands and whatever follows, but where a
+ * program puts the name together (COMPOSED), before a word of a sentence
+ * (SENTENCE), and in two places. In code, a table or a statement that alters
+ * one: a comment. Out of them, where two dashes are a dash: a mention in small
+ * letters, unless columns follow a name without quotes ("each order references
+ * users").
  */
 export function* foreignKeyTables(content: string): Generator<{ readonly name: string; readonly parts: readonly string[] }> {
-  const holders = [
-    schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ start, text }) => ({ start, end: start + text.length })),
-    [...alterations(content)],
-    codeRanges(content),
-  ].map(within);
+  const code = codeRanges(content);
+  const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ start, text }) => ({ start, end: start + text.length }));
+  // One that starts in code ends with it: without a semicolon, it would go on through the prose that follows.
+  const inProse = [tables, [...alterations(content)]].map((ranges) => {
+    const inCode = within(code);
+    return ranges.filter(({ start }) => !inCode(start));
+  });
+  const holders = [code, ...inProse].map(within);
+  let commentEnd = 0;
   for (const { index, groups } of content.matchAll(KEY_RE)) {
+    if (index < commentEnd) continue;
     const { word, columns, table } = groups!;
-    if (table === undefined) continue;
-    if (word !== "REFERENCES" && columns === undefined && !holders.some((holds) => holds(index))) continue;
-    const parts = nameParts(table);
-    yield { name: parts.join("."), parts };
+    const held = holders.some((holds) => holds(index));
+    if (table === undefined) {
+      COMMENT_RE.lastIndex = index;
+      if (held && COMMENT_RE.test(content)) commentEnd = COMMENT_RE.lastIndex;
+    } else if (held || word === "REFERENCES" || (columns !== undefined && !/^["\x60[]/.test(table))) {
+      const parts = nameParts(table);
+      yield { name: parts.join("."), parts };
+    }
   }
 }

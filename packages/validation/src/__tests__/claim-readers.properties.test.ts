@@ -134,7 +134,7 @@ describe("the rules on a schema", () => {
   const wrap = fc.constantFrom<readonly [string, string, string?]>(
     ["", ";"], ["", ""], ["op.execute(\"", "\")"], ["op.execute(\"", "\")", "\"\n  \""], ["sql = \"", ";\";", "\" +\n  \""], ["await db.query('", "')", "' +\n  '"], ["op.execute(\"\"\"", "\"\"\")"], ["await db.query('", "')"], ["db.query(`", "`);"], ["EXECUTE '", "';"],
     ["The team's `", "` stays."], ["The user's table: ", "."],
-    ["- ", ""], ["| ", " |"], ["run(\"BEGIN;\\n", ";\\n\")"],
+    ["- ", ""], ["| ", " |"], ["run(\"BEGIN;\\n", ";\\n\")"], ["DO $$", "$$;"], ["EXECUTE $q$", "$q$;"],
   );
   /** What may stand after the table of a key, in SQL or not. */
   const follows = fc.constantFrom(" (id)", "", " UNIQUE", " PRIMARY KEY", " CHECK (k > 0)", " DEFAULT 1", " ON DELETE CASCADE", " NOT NULL", " or any word", " -- its owner\n", "(id)");
