@@ -16,6 +16,14 @@ export const SourceSpanSchema = z.strictObject({
 export type SourceSpan = z.infer<typeof SourceSpanSchema>;
 
 /**
+ * A span the review accepted, and for which judged claims: another claim may
+ * be read from the same words later, and this review said nothing of it.
+ * Absent in a round an earlier version saved: whose claim it was is unknown.
+ */
+const AcceptedSpanSchema = SourceSpanSchema.extend({ claims: z.array(z.string()).optional() });
+export type AcceptedSpan = z.infer<typeof AcceptedSpanSchema>;
+
+/**
  * How one finding was settled before the Define was drafted again: by the
  * operator's own words, kept as the clarification turn of that index (an
  * operator source of every later draft and review), or by the operator's
@@ -41,7 +49,8 @@ export const ReviewFindingSchema = z.strictObject({
   /** That claim as the review read it, or the scope review's message with its citations. */
   text: z.string(),
   /**
-   * Every verdict the review gave the subject. `reason` is the judge's
+   * Every verdict that decides the subject: of a claim read twice, the
+   * second reading's (handlers/second-reading.ts). `reason` is the judge's
    * rationale as the self-check keeps it on the run
    * (truncateJudgeVerdictRationale, handlers/self-check-verdicts.ts): no
    * other bound is set here.
@@ -63,7 +72,7 @@ export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
 export const ReviewRoundSchema = z.strictObject({
   reviewed_sha256: Digest,
   findings: z.array(ReviewFindingSchema).min(1),
-  frozen: z.array(SourceSpanSchema),
+  frozen: z.array(AcceptedSpanSchema),
   reused_prefix: z.array(z.strictObject({ section: SectionTypeSchema, content_sha256: Digest })).optional(),
 });
 export type ReviewRound = z.infer<typeof ReviewRoundSchema>;

@@ -60,35 +60,43 @@ export interface VerifyIds {
 const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
 
 /**
- * The ids of the judge batch of the document a run holds, asked again
- * `retries` times. A planning run may judge more than one document (a Define
- * drafted again after a refused review, handlers/define-findings.ts): its ids
- * end with the digest of the run, of the sections the judges read and of the
- * number of reviews that refused it before, as the ids of its scope review and
- * of its Plan end with the digest of their inputs. A reply to the batch of one document is then never read as the
- * verdicts of another (step() sets a reply to another batch aside), and the
- * run's ledger names, by invocation, which sessions judged which document. A
- * retry adds its rank, as the scope review's does: the ledger holds one entry
- * per id, and a host never runs again a batch it answered. The number of
- * refused reviews is in the digest because the same text may be judged again:
- * when the operator answers a finding that refuses no text, the next Define may
- * keep every word (define-revision.ts revisionViolations refuses only a text
- * reviewed with the same answers). Any other run judges one document, once, and
- * keeps the plain ids.
+ * The ids of the judge batch of the document a run holds, in its first or its
+ * second reading (second-reading.ts), asked again `retries` times.
+ *
+ * A planning run may judge more than one document (a Define drafted again
+ * after a refused review, handlers/define-findings.ts): its ids end with the
+ * digest of the run, of the sections the judges read and of the number of
+ * reviews that refused it before, as the ids of its scope review and of its
+ * Plan end with the digest of their inputs. A reply to the batch of one
+ * document is then never read as the verdicts of another (step() sets a reply
+ * to another batch aside), and the run's ledger names, by invocation, which
+ * sessions judged which document. A second reading says so, and a retry adds
+ * its rank, as the scope review's does: the ledger holds one entry per id, and
+ * a host never runs again a batch it answered. The number of refused reviews
+ * is in the digest because the same text may be judged again: when the
+ * operator answers a finding that refuses no text, the next Define may keep
+ * every word (define-revision.ts revisionViolations refuses only a text
+ * reviewed with the same answers). Any other run judges one document, once,
+ * and keeps the plain ids.
  */
-export function verifyIds(state: PipelineState, retries = 0): VerifyIds {
+export function verifyIds(state: PipelineState, retries = 0, reading: 1 | 2 = 1): VerifyIds {
   if (!state.planning_request) return PLAIN_IDS;
   const refusals = state.define_revision?.rounds.length;
   const document = createHash("sha256")
     .update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state), refusals })).digest("hex");
-  const ending = `_${document}${retries === 0 ? "" : `_retry_${retries}`}`;
+  const ending = `_${document}${reading === 1 ? "" : `_reading_${reading}`}${retries === 0 ? "" : `_retry_${retries}`}`;
   return { batch_id: VERIFY_BATCH_ID + ending, invocation_suffix: ending };
+}
+
+/** The ids of the batch a plan describes: which reading it is of, and which retry of that reading. */
+export function planIds(state: PipelineState, { retry, first_readings }: Pick<VerificationPlanSnapshot, "retry" | "first_readings">): VerifyIds {
+  return verifyIds(state, retry?.count, first_readings ? 2 : 1);
 }
 
 /** The judge batch the run awaits a reply to, when it is one of the document it holds. */
 export function pendingVerification(state: PipelineState): VerificationPlanSnapshot | undefined {
   const plan = state.verification_plan;
-  return plan && plan.batch_id === verifyIds(state, plan.retry?.count).batch_id ? plan : undefined;
+  return plan && plan.batch_id === planIds(state, plan).batch_id ? plan : undefined;
 }
 
 /**
@@ -133,7 +141,7 @@ export function verifyAction(
 
 /**
  * The invocations of the batch `plan` names: every slot of the panel, or
- * those its retry asks again.
+ * those its retry or its second reading asks again.
  *
  * postcondition: in a planning run, no action of the batch exceeds one model
  *                action (MODEL_ACTION_MAX_CHARS) by the claims it groups: a
@@ -148,7 +156,12 @@ export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot,
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
   const fits = (group: readonly JudgeIndexEntry[]) =>
     largestActionChars(verifyAction(group, config, state.planning_request, batch_id)) <= MODEL_ACTION_MAX_CHARS;
-  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
+  return buildJudgeIndex(awaited, planIds(state, plan).invocation_suffix, plan.fitted && fits);
+}
+
+/** The batch of `plan` that asks again the slots `retry` holds no verdict of, under the ids of that batch. */
+export function askAgain(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[], config: VerifyBudgetConfig) {
+  return askJudges(state, { ...plan, batch_id: planIds(state, plan).batch_id }, slots, config);
 }
 
 /** The batch `plan` names, asked of its judges, and the run that awaits it. */

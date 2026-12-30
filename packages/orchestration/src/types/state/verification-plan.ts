@@ -20,7 +20,8 @@ export const MAX_AXIS_CITATIONS = 8;
  * the citation rules, errs or answers another invocation
  * (semantic-review.ts); a judge of a planning run, after a reply that gives
  * no readable verdict on a claim it was asked about
- * (handlers/self-check-replies.ts). source: provisional heuristic; one retry
+ * (handlers/self-check-replies.ts), counted for each reading of the claim
+ * (handlers/second-reading.ts). source: provisional heuristic; one retry
  * absorbs a malformed reply without letting a reviewer that keeps failing
  * loop the run.
  */
@@ -134,13 +135,21 @@ export const VerificationPlanSnapshotSchema = z
     fitted: z.literal(true).optional(),
     /**
      * Set while a planning run asks its judges again: `count` retries were
-     * asked, and `verdicts`, parallel to claim_ids, holds what was read so
-     * far, null for each slot `batch_id` asks again.
+     * asked of this reading, and `verdicts`, parallel to claim_ids, holds
+     * what was read so far, null for each slot `batch_id` asks again. A
+     * second reading starts at 0: its first ask retries nothing.
      */
     retry: z.strictObject({
-      count: z.number().int().min(1).max(REVIEW_REPLY_RETRIES),
+      count: z.number().int().min(0).max(REVIEW_REPLY_RETRIES),
       verdicts: z.array(JudgeVerdictSchema.nullable()),
     }).optional(),
+    /**
+     * Set once a planning run asks a second reading of the claims this review
+     * refuses and the review before accepted word for word
+     * (handlers/second-reading.ts): what their judges said first, in slot
+     * order. Shown in the report, it decides nothing.
+     */
+    first_readings: z.array(JudgeVerdictSchema).min(1).optional(),
   })
   .refine((s) => s.claim_ids.length === s.judges.length, {
     message:
@@ -150,6 +159,10 @@ export const VerificationPlanSnapshotSchema = z
   .refine(({ claim_ids, retry }) => retry === undefined || retry.verdicts.length === claim_ids.length, {
     message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
     path: ["retry"],
+  })
+  .refine(({ first_readings, retry }) => first_readings ? retry !== undefined : retry?.count !== 0, {
+    message: "VerificationPlanSnapshot: a second reading holds the slots it asks in retry, and only it starts at 0 retries.",
+    path: ["first_readings"],
   });
 export type VerificationPlanSnapshot = z.infer<
   typeof VerificationPlanSnapshotSchema

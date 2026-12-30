@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { QualityScoreRecordSchema, ReliabilityObservationRecordSchema } from "./run-records.js";
 import { HandoffStateFields, PASSED_DEFINE_FOREIGN, passedDefineInRun } from "./handoff-state.js";
-import { PRDContextSchema, REQUEST_SIZE_DEFAULT, RequestSizeSchema } from "@prd-gen/core";
+import { JudgeVerdictSchema, PRDContextSchema, REQUEST_SIZE_DEFAULT, RequestSizeSchema } from "@prd-gen/core";
 import { ExecutionResultSchema } from "@prd-gen/strategy";
 import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, Sha256HexSchema, VerificationSummarySchema } from "../actions.js";
 import { PipelineStepSchema } from "./pipeline-step.js";
@@ -386,6 +386,10 @@ export const PipelineStateSchema = z.object({
       // Matches DoneActionSchema.outcome (actions.ts), carried to `done` the
       // same way. Optional so a state persisted before issue #122 still parses.
       outcome: DoneOutcomeSchema.optional(),
+      // What the judges first said of the claims this review read twice
+      // (handlers/second-reading.ts), for its report. Not a part of `done`:
+      // `verification` holds the verdicts that decide.
+      first_readings: z.array(JudgeVerdictSchema).optional(),
     })
     .nullable()
     .default(null),

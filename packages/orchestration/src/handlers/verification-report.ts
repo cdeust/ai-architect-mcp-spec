@@ -13,7 +13,7 @@ import { clarificationSourceId } from "../define-decisions.js";
 import { revisionFileName } from "../define-revision.js";
 import { describePlanProposal, planReviewReasons, planRevisionHistory } from "../plan-outcome.js";
 import { readPlanReviewRecord } from "../define-handoff.js";
-import type { AgentIdentity } from "@prd-gen/core";
+import type { AgentIdentity, JudgeVerdict } from "@prd-gen/core";
 import { SECTION_DISPLAY_NAMES } from "@prd-gen/core";
 import type { PrdFile } from "./file-export.js";
 import { evaluateRunPolicy, resolveVerificationPolicy } from "./verification-policy.js";
@@ -134,11 +134,31 @@ function renderJudgeVerdicts(
   }
   const header = "| Claim ID | Judge | Model | Verdict | Confidence | Rationale |";
   const sep = "|---|---|---|---|---|---|";
-  const rows = verdicts.map(
-    (v) =>
-      `| ${escapeTableCell(v.claim_id)} | ${escapeTableCell(renderJudgeIdentity(v.judge))} | ${escapeTableCell(v.model ?? "—")} | ${escapeTableCell(v.verdict)} | ${v.confidence.toFixed(2)} | ${escapeTableCell(v.rationale)} |`,
-  );
+  const rows = verdicts.map((v) => `| ${escapeTableCell(v.claim_id)} | ${verdictCells(v)}`);
   return [header, sep, ...rows].join("\n");
+}
+
+/** The cells of a verdict after its claim's, to the end of the row. */
+function verdictCells(v: JudgeVerdict): string {
+  return `${escapeTableCell(renderJudgeIdentity(v.judge))} | ${escapeTableCell(v.model ?? "—")} | ${escapeTableCell(v.verdict)} | ${v.confidence.toFixed(2)} | ${escapeTableCell(v.rationale)} |`;
+}
+
+/**
+ * Both readings of each claim this review read twice (second-reading.ts),
+ * claim by claim, each with its reason; nothing for a review that read each
+ * claim once.
+ */
+function renderReadings({ first_readings = [], verification }: NonNullable<PipelineState["pending_completion"]>): string[] {
+  if (first_readings.length === 0) return [];
+  const rows = [...new Set(first_readings.map(({ claim_id }) => claim_id))].flatMap((claim) =>
+    [first_readings, verification!.judge_verdicts!].flatMap((reading, at) => reading.filter(({ claim_id }) => claim_id === claim)
+      .map((v) => `| ${escapeTableCell(claim)} | ${at + 1} | ${verdictCells(v)}`)));
+  return [
+    "## Claims Read Twice", "",
+    "The review before accepted these claims word for word, and the first reading of this review refused them. " +
+      "Their judges were asked again on this document, without being told of either. The second reading decides.",
+    "", "| Claim ID | Reading | Judge | Model | Verdict | Confidence | Rationale |", "|---|---|---|---|---|---|---|", ...rows, "",
+  ];
 }
 
 /**
@@ -287,7 +307,12 @@ function renderPlanReview(state: PipelineState): string[] {
  * the report precedes its questions.
  *
  * A claim the review before had accepted, and which this review refuses,
- * is named: its text was kept, so what changed around it is what refused it.
+ * is named: its text was kept. That does not say why it is refused now. What
+ * changed around it may be the reason, or nothing is: the judges of FR-008
+ * and AC-015 in architect-os run 52637433064 gave reasons on files that the
+ * accepted request states, as two reviews of the same words had accepted. So
+ * a claim that kept every word is read twice before it is refused
+ * (second-reading.ts), and the report of its document gives both readings.
  *
  * A finding of a judge is named by its claim. A finding of the scope review
  * is named by its message, which holds its axis and its citations: two
@@ -363,6 +388,7 @@ export function buildVerificationReportFile(state: PipelineState): PrdFile | nul
         "",
         renderJudgeVerdicts(pending.verification),
         "",
+        ...renderReadings(pending),
         "## Cross-Model Agreement",
         "",
         renderModelAgreementSummary(pending.verification),

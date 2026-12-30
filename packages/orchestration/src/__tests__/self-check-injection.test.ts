@@ -61,6 +61,22 @@ describe("VerificationPlanSnapshot positional invariant", () => {
       })]);
     }
   });
+
+  it("VerificationPlanSnapshotSchema starts a second reading, and only it, at no retry, with the slots it asks", async () => {
+    const { VerificationPlanSnapshotSchema } = await import("../types/state.js");
+    const judge = { kind: "genius", name: "fermi" };
+    const read = { judge, claim_id: "C-1", verdict: "INCONCLUSIVE", rationale: "Not shown.", caveats: [], confidence: 1 };
+    const parse = (fields: object) => VerificationPlanSnapshotSchema.safeParse({ batch_id: "b", claim_ids: ["C-1"], judges: [judge], ...fields });
+    const asked = (count: number) => ({ count, verdicts: [null] });
+    for (const count of [0, 1]) expect(parse({ first_readings: [read], retry: asked(count) }).success).toBe(true);
+    expect(parse({ first_readings: [], retry: asked(0) }).success).toBe(false);
+    for (const fields of [{ first_readings: [read] }, { retry: asked(0) }]) {
+      expect(parse(fields).error?.issues).toEqual([expect.objectContaining({
+        path: ["first_readings"],
+        message: "VerificationPlanSnapshot: a second reading holds the slots it asks in retry, and only it starts at 0 retries.",
+      })]);
+    }
+  });
 });
 
 describe("self_check Phase A", () => {

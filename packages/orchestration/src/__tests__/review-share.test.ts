@@ -7,16 +7,17 @@
  * then its review refused it as prompt_too_large, after every paid step.
  */
 import { createHash } from "node:crypto";
-import { claimIdsInJudgePrompt } from "@prd-gen/verification";
+import { claimIdsInJudgePrompt, extractClaimSpansFromDocument } from "@prd-gen/verification";
 import { describe, expect, it } from "vitest";
 import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
-import { newPipelineState, plannedSections, SectionStatusSchema, step, type PipelineState, type SectionStatus } from "../index.js";
+import { newPipelineState, plannedSections, SectionStatusSchema, step, type NextAction, type PipelineState, type SectionStatus } from "../index.js";
 import { planJudges } from "../handlers/self-check-dispatch.js";
+import { documentSections } from "../section-plan.js";
 import { CLAIM_PROBES, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
-import { MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
-import { drive, hostedState } from "./hosted-define-fixture.js";
+import { largestActionChars, MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
+import { batches, DOCUMENT, drive, hostedState, JUDGES, pass } from "./hosted-define-fixture.js";
 import { FEATURE, mostThat, planning, refused, revising } from "./planning-share-fixture.js";
 
 /** A request that takes what an action may hold more than a reply: what it leaves is less than a reply, so the actions alone bound the sections. */
@@ -135,22 +136,36 @@ describe("sectionShare", () => {
   });
 });
 
-/** The size of the action that asks the judge of `claim` about it alone, under the ids of a retry, and that of the scope review. */
+/** The size of the action that asks the judge of `claim` about it alone, under the longest ids: the retry of its second reading. */
 function reviewed(state: PipelineState, criteria: string, claim: string) {
   const sections = state.sections.map((section) => ({ ...section, status: "passed" as const, content: section.content ?? criteria }));
-  const judging: PipelineState = { ...state, sections, semantic_review_requested: undefined, current_step: "self_check" };
-  const { state: asked, action } = step({ state: judging });
-  if (action.kind !== "spawn_subagents") throw new Error(`Expected the judges, got ${action.kind}`);
-  let sessions = 0;
-  const { action: again } = step({ state: asked, dispatched: action, result: {
-    kind: "subagent_batch_result", batch_id: action.batch_id,
-    responses: action.invocations.map(({ invocation_id, model_route, prompt }) => ({
-      invocation_id, model_receipt: { ...model_route!, session_id: `share-${sessions++}` },
-      raw_text: JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== claim)
-        .map((claim_id) => ({ claim_id, verdict: "PASS", rationale: "Checked.", caveats: [], confidence: 1 }))),
-    })),
+  const frozen = extractClaimSpansFromDocument(documentSections(sections)).filter(({ claim_id }) => claim_id === claim)
+    .map(({ section_type, span }) => ({ section: section_type, span, claims: [claim] }));
+  let at = step({ state: {
+    ...state, sections, semantic_review_requested: undefined, current_step: "self_check",
+    define_revision: { rounds: [{ reviewed_sha256: "a".repeat(64), findings: [], frozen }] },
   } });
-  return JSON.stringify(again).length;
+  const document = asks(at.action).batch_id;
+  let sessions = 0;
+  // Its judge refuses the claim, then says nothing of it when it is asked to read it again.
+  for (const verdict of ["FAIL", undefined]) {
+    const { batch_id, invocations } = asks(at.action);
+    at = step({ state: at.state, dispatched: at.action, result: {
+      kind: "subagent_batch_result", batch_id,
+      responses: invocations.map(({ invocation_id, model_route, prompt }) => ({
+        invocation_id, model_receipt: { ...model_route!, session_id: `share-${sessions++}` },
+        raw_text: JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== claim || verdict)
+          .map((claim_id) => ({ claim_id, verdict: claim_id === claim ? verdict : "PASS", rationale: "Checked.", caveats: [], confidence: 1 }))),
+      })),
+    } });
+  }
+  expect(asks(at.action).batch_id).toBe(document + "_reading_2_retry_1");
+  return JSON.stringify(at.action).length;
+}
+
+function asks(action: NextAction) {
+  if (action.kind !== "spawn_subagents") throw new Error(`Expected the judges, got ${action.kind}`);
+  return action;
 }
 
 describe("the room of the judges of a planning run", () => {
@@ -191,7 +206,7 @@ describe("the room of the judges of a planning run", () => {
     }));
     const less = (longer: PipelineState, shorter: PipelineState) => sectionShare(shorter, "requirements")! - sectionShare(longer, "requirements")!;
     // A section to draft again, its claim's text and its evidence: a third of what the judges' room loses: to the symbol alone, then to the two excerpts around it.
-    expect(less(hosted("s".repeat(321)), hosted("s"))).toBe(107);
+    expect(less(hosted("s".repeat(322)), hosted("s"))).toBe(107);
     expect(less(hosted("s"), refused(planning()))).toBeGreaterThan(100);
   });
 
@@ -397,5 +412,47 @@ describe("the drafter is told its share", () => {
     const state = standard(() => undefined);
     expect(drafting(state)).toContain(`This section may take at most ${sectionShare(state, "overview")} characters of that`);
     expect(drafting(standard(() => undefined, false))).not.toContain("<length>");
+  });
+});
+
+describe("a hosted Define whose observations leave no room", () => {
+  const symbols = (length: number) => ({
+    commit: "a".repeat(40), tree: "b".repeat(40), producer: { version: "0.17.0", binary_sha256: "c".repeat(64) },
+    graph_stats: { nodes: 1, edges: 1, communities: 1, processes: 0 },
+    matched_symbols: Array.from({ length }, (_, i) => ({ qualified_name: `src/a${i}.ts::read`, file_path: `src/a${i}.ts`, match_mode: "exact_name" as const })),
+    matched_paths: Array.from({ length }, (_, i) => `src/a${i}.ts`),
+  });
+
+  it("is drafted and judged with more matches than the packet once took", () => {
+    const { action, actions } = drive(hostedState({ define_grounding_v1: symbols(100) }));
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect(JSON.stringify(actions.filter(({ kind }) => kind === "spawn_subagents"))).toContain("src/a99.ts::read");
+  });
+
+  it("has room for all that follows its first draft, when it passes with the most matches it can hold", () => {
+    // Two revisions, then a second reading whose first reply cannot be read: the longest actions of a run.
+    const run = (matches: number) => {
+      let revision = 0;
+      return drive(hostedState({ define_grounding_v1: symbols(matches) }), {
+        draft: (section, _state, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>")
+          ? DOCUMENT.acceptance_criteria!.replace("any publication", `any publication, attempt ${++revision}`) : undefined,
+        judge: ({ prompt }, batch) => batch === 3 ? "?" : JSON.stringify(claimIdsInJudgePrompt(prompt).map((claim) =>
+          claim === ["AC-002", "AC-002", "AC-001"][batch] ? { ...pass(claim), verdict: "FAIL" } : pass(claim))),
+      });
+    };
+    const passes = ({ action }: ReturnType<typeof run>) => action.kind === "done" && action.outcome.status === "passed";
+    const most = mostThat((matches) => passes(run(matches)));
+    const { actions } = run(most);
+    expect(batches(actions, JUDGES).at(-1)!.batch_id).toMatch(/_reading_2_retry_1$/);
+    const largest = Math.max(...batches(actions, "").map(largestActionChars));
+    expect(largest).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
+    // The packet, and nothing smaller, is what stopped it there.
+    expect(largest).toBeGreaterThan(0.98 * MODEL_ACTION_MAX_CHARS);
+  });
+
+  it("stops by name on what one model action holds, before a draft is paid for", () => {
+    const { action, actions } = drive(hostedState({ define_grounding_v1: symbols(5_000) }));
+    expect(action).toMatchObject({ kind: "failed", reason: NO_REVIEW_SHARE });
+    expect(actions.some(({ kind }) => kind === "spawn_subagents")).toBe(false);
   });
 });

@@ -52,6 +52,7 @@ import {
   dispatchVerify, gatherSections, missingPanelRoute, pendingVerification, planJudges, planPanelBudget, verifyIds,
 } from "./self-check-dispatch.js";
 import { readJudgeReplies, resumeJudges } from "./self-check-replies.js";
+import { askSecondReading } from "./second-reading.js";
 import type { PlanReceipt } from "../types/plan-review.js";
 
 /**
@@ -335,7 +336,13 @@ function handleSelfCheckPhaseB(
   // needs to hand one observation per judge verdict to the reliability
   // store (#121). The other paths to finalize() carry no judge verdict.
   const judgedClaims = plan.judge_requests.map((request) => request.claim);
-  return finalize(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
+  const review = finalize(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
+  const { pending_completion } = review.state;
+  // The review as it would be concluded says which claims it refuses: one it refuses against the review before is read again first.
+  const again = askSecondReading(state, snapshot, requests, config, verdicts, pending_completion.verification);
+  if (again) return again;
+  const { first_readings } = snapshot;
+  return first_readings ? { ...review, state: { ...review.state, pending_completion: { ...pending_completion, first_readings } } } : review;
 }
 
 export const handleSelfCheck: StepHandler = ({ state, result, receipts }) => {

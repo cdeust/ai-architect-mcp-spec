@@ -113,7 +113,8 @@ const roomFor = (chars: number, held: number): number => MODEL_ACTION_MAX_CHARS 
 /** What the costliest claim of `sections` leaves a document of `planned` sections in its judge's action; no bound without a claim. */
 function roomBesideClaims(state: PipelineState, planned: readonly SectionStatus[], sections: readonly JudgedSection[]): number {
   const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
-  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES);
+  // The longest ids a batch may take: those of the last retry of a second reading.
+  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES, 2);
   const invocation_id = invocationIdFor(0, invocation_suffix);
   const prd_excerpt = documentExcerpt(planned.map(({ section_type }) => ({ type: section_type, content: "x" })));
   const alone = judgeSlots(reduceJudgeRequests(planJudges(state, sections).judge_requests, config), config)
