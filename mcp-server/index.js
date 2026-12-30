@@ -40080,14 +40080,14 @@ function foreignKeyTables(content) {
 // packages/core/dist/domain/security-terms.js
 var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
 var OTHER_CAPITALS = { k: "\u212A", i: "\u0130" };
-var anyCase = (letters) => Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${OTHER_CAPITALS[letter] ?? ""}]`).join("");
+var anyCase = (letters, others = {}) => Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${others[letter] ?? ""}]`).join("");
 function term(keyword, ordinary = "") {
   const letters = keyword.toLowerCase();
   const holders = ordinary.split(/\s+/).filter(Boolean).map((word) => {
     const at = word.indexOf(letters);
     return `(?<=${EDGE}${anyCase(word.slice(0, at))})${anyCase(word.slice(at))}${EDGE}`;
   });
-  const written = anyCase(letters);
+  const written = anyCase(letters, OTHER_CAPITALS);
   return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
 }
 var SECURITY_TERMS = [
