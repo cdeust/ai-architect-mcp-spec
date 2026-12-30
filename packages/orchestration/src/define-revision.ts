@@ -60,6 +60,18 @@ export function containsSpan(content: string, span: string): boolean {
   return hay.some((_, i) => needle.every((line, j) => hay[i + j] === line));
 }
 
+/**
+ * The accepted spans a revision can be held to. One that holds a refused span
+ * would bring it back, and one that stands in a refused span is part of the
+ * text to rewrite: an item of a nested list and the item around it are two
+ * spans on the same lines. A span is nested in itself.
+ */
+export function holdableSpans(accepted: readonly SourceSpan[], refused: readonly SourceSpan[]): SourceSpan[] {
+  const nested = (one: SourceSpan, other: SourceSpan): boolean =>
+    one.section === other.section && (containsSpan(one.span, other.span) || containsSpan(other.span, one.span));
+  return accepted.filter((span) => !refused.some((other) => nested(span, other)));
+}
+
 /** Unique verbatim spans belonging to `sectionType`, in order of first appearance. */
 function sectionSpans(spans: readonly SourceSpan[], sectionType: SectionStatus["section_type"]): string[] {
   return [...new Set(spans.filter(({ section }) => section === sectionType).map(({ span }) => span))];

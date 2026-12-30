@@ -58,8 +58,8 @@ export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
 /**
  * One refused review: the digest of what it read (the scope review's digest
  * of the run, its routes, the operator's sources and the sections), its
- * findings, and the verbatim source spans it accepted, which the next
- * revision must reproduce unchanged.
+ * findings, and the verbatim source spans it accepted that the next revision
+ * must reproduce unchanged (acceptedSpans, handlers/define-findings.ts).
  */
 export const ReviewRoundSchema = z.strictObject({
   reviewed_sha256: Digest,

@@ -223,8 +223,9 @@ function claimBlock(claim: JudgeRequest["claim"]): string[] {
  * What a judge does with the existence of a name, when it is given codebase
  * excerpts. They show a part of the repository, so a judge that rules on the
  * existence of a file refuses sound claims for what it was not shown. The
- * sentence was measured on real documents against the rules before it
- * (CHANGELOG, Unreleased): measure again before changing a word of it.
+ * sentence was measured on real documents, in single readings, against two
+ * earlier wordings (CHANGELOG, Unreleased): measure again before changing a
+ * word of it.
  *
  * Limit: no code checks that a path the document cites exists. One that
  * nothing in the document or the request contradicts can be accepted. The

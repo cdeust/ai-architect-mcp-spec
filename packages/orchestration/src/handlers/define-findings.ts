@@ -23,7 +23,7 @@ import { extractClaimsFromDocument, extractClaimSpansFromDocument, type ClaimSpa
 import { projectJudgedDefine } from "../define-handoff.js";
 import type { ScopeFinding } from "../scope-review-findings.js";
 import { scopeReviewFindings } from "../semantic-review.js";
-import { revisionFileName, revisionNumber } from "../define-revision.js";
+import { holdableSpans, revisionFileName, revisionNumber } from "../define-revision.js";
 import { documentSections } from "../section-plan.js";
 import { revisionOverrun } from "../section-share.js";
 import { reusableDefinePrefix } from "../define-reuse.js";
@@ -153,22 +153,22 @@ function scopeRoundFindings(state: PipelineState, allSpans: readonly ClaimSpan[]
  * The verbatim source spans a revision may not reword: every span of a judged
  * claim that no finding refuses, except a criterion that cites a refused
  * requirement, which may have to follow it (`requirement_ids`, the relation
- * the Define handoff itself carries), and excluding any span that is itself
- * refused by a finding.
+ * the Define handoff itself carries), less those nested with a span a finding
+ * refuses, which change with it (holdableSpans).
  *
  * precondition: as judgedFindings.
  */
 function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[], allSpans: readonly ClaimSpan[]): SourceSpan[] {
   const refused = new Set(findings.flatMap(({ claims }) => claims));
-  const refusedSpanKeys = new Set(findings.flatMap(({ spans }) => spans.map(({ section, span }) => `${section}\0${span}`)));
   const following = new Set(projectDefineDocument(documentSections(state.sections)).acceptance
     .filter(({ requirement_ids }) => requirement_ids.some((requirement) => refused.has(requirement)))
     .map(({ id }) => id));
   const judged = new Set(state.pending_completion!.verification!.judge_verdicts!.map(({ claim_id }) => claim_id));
   const accepted = new Set([...judged].filter((claim) => !refused.has(claim) && !following.has(claim)));
-  return uniqueSourceSpans(allSpans
-    .filter(({ claim_id, section_type, span }) => accepted.has(claim_id) && !refusedSpanKeys.has(`${section_type}\0${span}`))
+  const spans = uniqueSourceSpans(allSpans
+    .filter(({ claim_id }) => accepted.has(claim_id))
     .map(({ section_type, span }) => ({ section: section_type, span })));
+  return holdableSpans(spans, findings.flatMap((finding) => finding.spans));
 }
 
 /** Whether a refused review opens a revision: always for an operator to decide, HOSTED_REVISIONS times for a hosted Define. */
@@ -264,7 +264,7 @@ export function findingQuestion(state: PipelineState, { round, index }: OpenFind
         `Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". ` +
         "When every finding has its answer, " +
         (state.define_revision_experiment ? "the revision may retain a checked prefix, " : "each section is drafted again, ") +
-        "the claims the review accepted are kept as they are, and the whole Define is judged again. No answer passes a Define.",
+        "the claims the review accepted are kept as they are unless nested with a refused text, and the whole Define is judged again. No answer passes a Define.",
     ].join("\n"),
     options: [...FINDING_OPTIONS],
     multi_select: false,

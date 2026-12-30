@@ -214,7 +214,7 @@ const DESCRIPTION = [
   "",
   "Answer in your own words with a decision, or with a fact the draft cannot see, in at most 1000 characters: " +
     "it is recorded as your answer to this finding. Or choose \"Repair from the review\" or \"Stop\". " +
-    "When every finding has its answer, each section is drafted again, the claims the review accepted are kept as they are, " +
+    "When every finding has its answer, each section is drafted again, the claims the review accepted are kept as they are unless nested with a refused text, " +
     "and the whole Define is judged again. No answer passes a Define.",
 ].join("\n");
 const OPTIONS = [
