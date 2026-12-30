@@ -24,6 +24,7 @@ const KINDS = [
   String.raw`INDEX\s+(?:CONCURRENTLY\s+)?${IF_NEW}(?:(?<index>${NAME})\s*\(|(?:(?<named>${NAME})\s+)?ON\s+(?:ONLY\s+)?(?<on>${NAME})\s*(?:USING\s+${NAME}\s*)?\()`,
   String.raw`VIEW\s+${IF_NEW}(?<view>${NAME})(?:\s*\(|\s+WITH\s*\(|${QUERY})`,
 ];
+const NAME_PART_RE = new RegExp(NAME_PART, "gu");
 const DECLARATION_RE = new RegExp(String.raw`\bCREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
 
 /** Whether a statement may start at `index`: no word, comma or quote stands before it on its line. */
@@ -33,10 +34,10 @@ function startsStatement(content: string, index: number): boolean {
   return !/[\p{L}\p{N}_,'"’”]/u.test(content[before] ?? "");
 }
 
-/** A name without its quotes and the blanks around its dots; an index without a name goes by its table. */
+/** A name without the quotes and the blanks between its parts, whose own text is kept; an index without a name goes by its table. */
 function declaredName({ table, type, index, named, on, view }: Record<string, string | undefined>): string {
   const written = (table ?? type ?? index ?? named ?? on ?? view)!;
-  return written.replace(/["\x60[\]]/g, "").replace(/\s*\.\s*/g, ".");
+  return Array.from(written.matchAll(NAME_PART_RE), ([part]) => part.replace(/["\x60[\]]/g, "")).join(".");
 }
 
 /**

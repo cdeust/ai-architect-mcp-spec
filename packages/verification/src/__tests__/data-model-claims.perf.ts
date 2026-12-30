@@ -33,3 +33,7 @@ for (const [label, section, unit] of [
       .toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 }
+it("reads a quoted name of any length without repeated scans", () => {
+  expect(growthExponent(text => extractClaims("data_model", text), (n: number) => `CREATE TABLE "x${" ".repeat(n)}" (id int);`, 4096, "a quoted name"))
+    .toBeLessThan(GROWTH_EXPONENT_CEILING);
+});

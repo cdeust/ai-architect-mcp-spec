@@ -70,6 +70,7 @@ describe("DDL claims and revision provenance", () => {
     ["CREATE TABLE public.users (id uuid);", "public.users", "PUBLIC_USERS"],
     ["CREATE TABLE \"public\" . \"User Accounts\"(id uuid);", "public.User Accounts", "PUBLIC_USER_ACCOUNTS"],
     ["CREATE TABLE `users` (id int);", "users", "USERS"],
+    ["CREATE TABLE \"a . b\".c (id int);", "a . b.c", "A_B_C"],
     ["CREATE TABLE [dbo].[users] (id int);", "dbo.users", "DBO_USERS"],
     ["CREATE TABLE événements (id int);", "événements", "ÉVÉNEMENTS"],
     ["CREATE UNLOGGED TABLE cache (id int);", "cache", "CACHE"],
