@@ -39942,14 +39942,18 @@ function codeRanges(content) {
 var BLANK = String.raw`(?:\s|--(?:(?!\bCREATE\b)[^\n])*\n|\/\*(?:(?!\*\/|\bCREATE\b)[\s\S])*\*\/)`;
 var sql = (words) => words.replaceAll(" ", `${BLANK}+`);
 var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
-var nameWith = (blank) => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${NAME_PART})*`;
-var NAME = nameWith(BLANK);
+var NO_CREATE = String.raw`(?!\bCREATE\b)`;
+var QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
+var nameWith = (blank, next) => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
+var NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|[\p{L}\p{N}_$]+)`);
+var PLAIN_NAME = nameWith(String.raw`\s`, NAME_PART);
 var MODIFIERS = sql(String.raw`(?:(?:OR REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED) )*`);
 var IF_NEW = sql("(?:IF NOT EXISTS )?");
 var OPENS = String.raw`${BLANK}*\(`;
 var START = sql(String.raw`(?:${OPENS}| AS(?:${OPENS}| (?:SELECT|WITH|VALUES|TABLE|ENUM|RANGE|OBJECT)\b)| PARTITION OF | (?:OF|LIKE|FROM) ${NAME}${BLANK}*(?=[(;])| USING ${NAME}${OPENS}| WITH${OPENS})`);
 var INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPENS}`);
-var UNREAD = String.raw`(?=(?:${BLANK}+(?!CREATE\b)${NAME})*${BLANK}*(?!${BLANK})(?:--|\/\*))`;
+var WORDS = String.raw`(?:${BLANK}|${NO_CREATE}[\p{L}\p{N}_$.]|${QUOTED})*`;
+var UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s*.)(?!\s)))`;
 var DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\S\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
 var NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
@@ -40049,10 +40053,10 @@ function schemaDeclarations(content) {
   return declarations;
 }
 var statementWords = (text4) => text4.replace(HIDDEN_RE, " ");
-var REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${nameWith(String.raw`\s`)})`;
+var REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${PLAIN_NAME})`;
 var DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
 var OTHER_KEY_RE = new RegExp(String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
-var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${nameWith(String.raw`\s`)}\s+ADD\b`, "giu");
+var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 function alterations(content) {
   const nextMark = markReader(content);
   const ranges = [];
@@ -46860,9 +46864,9 @@ function hasExplicitOptOut(content, topicIds) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/helpers.js
-var QUOTED = 120;
+var QUOTED2 = 120;
 function excerpt(text4) {
-  return text4.length > QUOTED ? `${text4.slice(0, QUOTED)}\u2026 (${text4.length} characters)` : text4;
+  return text4.length > QUOTED2 ? `${text4.slice(0, QUOTED2)}\u2026 (${text4.length} characters)` : text4;
 }
 function findPatternViolations(pattern, content, rule, sectionType, message) {
   const matches = content.match(pattern);
