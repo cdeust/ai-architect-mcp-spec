@@ -19,6 +19,16 @@ describe("hosted Define observations", () => {
     expect(DefineGroundingSchema.parse(large)).toEqual(large);
   });
 
+  it("takes a producer version of any length, in a Define packet and in impact evidence", () => {
+    const version = "0.17.0+" + "é".repeat(5_000);
+    const define = { ...packet, producer: { ...packet.producer, version } };
+    expect(DefineGroundingSchema.parse(define)).toEqual(define);
+    const input = fixture("src/billing.ts");
+    const produced = { ...input.evidence, producer: { ...input.evidence.producer, version: version.slice(0, 1_000) } };
+    expect(ImpactEvidenceInputSchema.safeParse({ ...input, evidence: produced }).success).toBe(true);
+    for (const empty of ["", 1]) expect(DefineGroundingSchema.safeParse({ ...packet, producer: { ...packet.producer, version: empty } }).success).toBe(false);
+  });
+
   it("keeps the bytes and the digests of a packet without paths as they were before it could hold them", () => {
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
     const value = DefineGroundingSchema.parse(packet);

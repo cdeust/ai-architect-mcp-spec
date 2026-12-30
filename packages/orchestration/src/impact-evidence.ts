@@ -11,7 +11,7 @@ const display = z.string().min(1).max(384).refine(seen);
 const relative = (value: string) => !value.includes("\\") && !/^[A-Za-z]:/.test(value) &&
   value.split("/").every(part => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git");
 const path = display.refine(relative);
-const producer = z.strictObject({ version: display, binary_sha256: z.string().regex(/^[0-9a-f]{64}$/) });
+const producer = z.strictObject({ version: text, binary_sha256: z.string().regex(/^[0-9a-f]{64}$/) });
 const scope = z.strictObject({
   commit: oid, tree: oid, paths: z.array(path).min(1).max(32), symbol: display,
 }).refine(value => value.commit.length === value.tree.length && new Set(value.paths).size === value.paths.length);

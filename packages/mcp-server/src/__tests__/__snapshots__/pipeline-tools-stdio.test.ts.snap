@@ -600,7 +600,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                     "type": "string",
                   },
                   "version": {
-                    "maxLength": 384,
                     "minLength": 1,
                     "type": "string",
                   },
@@ -706,7 +705,6 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                         "type": "string",
                       },
                       "version": {
-                        "maxLength": 384,
                         "minLength": 1,
                         "type": "string",
                       },
