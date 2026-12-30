@@ -20,6 +20,26 @@ describe("schemaDeclarations", () => {
       .toEqual([["table", "a", "a", "CREATE TABLE a (id int)\n\n"], ["table", "b", "b", "CREATE TABLE b (id int)\nEnd."]]);
   });
 
+  it.each([
+    "CREATE TABLE a (n text DEFAULT 'CREATE TYPE x AS (y int);', m int);", "CREATE TABLE a (n int /* CREATE TYPE x AS (y int); */, m int);", "CREATE TABLE a (n int -- CREATE TYPE x AS (y int); CREATE TYPE z AS (y int);\n, m int);",
+  ])("leaves in %j the one its comment or its string holds", (statement) => {
+    expect(read(`${statement}\nCREATE TABLE b (id int);`).map(([, name, , text]) => [name, text])).toEqual([["a", statement], ["b", "CREATE TABLE b (id int);"]]);
+  });
+
+  it("ends the last declaration at its semicolon, whatever comments and strings it holds", () => {
+    const statement = "CREATE TABLE a (n text DEFAULT 'x;', \"m;\" int /* ; */);";
+    for (const before of ["", "/* closed */ ", "CREATE TABLE z (n int) "]) {
+      expect(read(`${before}${statement} Then b; -- c`).at(-1), before).toEqual(["table", "a", "a", statement]);
+    }
+  });
+
+  it("does not lose the declarations that follow a comment never closed", () => {
+    for (const [closed, open] of [["", "/* open"], ["/* closed */ ", "/* open"], ["", "/*/"]]) {
+      expect(read(`CREATE TABLE a (n int ${closed}) ${open}\nCREATE TABLE b (id int);`).map(([, name]) => name), `${closed}${open}`).toEqual(["a", "b"]);
+    }
+    expect(read("CREATE TABLE a (n int) /* open; Then b.").map(([, , , text]) => text)).toEqual(["CREATE TABLE a (n int) /* open;"]);
+  });
+
   it("gives the offsets of the header", () => {
     const content = "Text.\nCREATE TABLE a (id int);";
     expect(schemaDeclarations(content).map(({ start, headerEnd }) => content.slice(start, headerEnd))).toEqual(["CREATE TABLE a ("]);
@@ -44,11 +64,17 @@ describe("foreignKeyTables", () => {
 
   it.each([
     "ALTER TABLE IF EXISTS a ADD b int REFERENCES c;", "alter table only a add b int references c;", "SELECT 1;\nALTER TABLE s.a ADD b int REFERENCES c", "CREATE TABLE a (b int references c);",
+    "We ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c;", "op.execute(\"ALTER TABLE a ADD b int REFERENCES c\");", "ALTER TABLE a ADD b int REFERENCES c ON DELETE CASCADE;",
+    "A column `b int REFERENCES c`.", "```sql\nb int REFERENCES c (id)\n```", "```sql\nALTER TABLE a /* later */ ADD b int REFERENCES c NOT NULL;\n```",
+    "CREATE TABLE a (n text DEFAULT 'CREATE TABLE x (y int)', b int REFERENCES c);", "```sql\nCREATE TABLE a (b int REFERENCES c);\n```",
+    "```sql\nb int REFERENCES c DEFERRABLE\n```", "```sql\nb int REFERENCES c INITIALLY DEFERRED\n```",
   ])("reads the one of %j", (content) => expect(foreignKeyTables(content)).toEqual([{ name: "c", ownName: "c" }]));
 
   it.each([
     "ALTER TABLE statements are run by hand, one that REFERENCES c;", "CREATE TYPE t AS (a int REFERENCES c);", "CREATE TABLE a (my_REFERENCES c, $REFERENCES c);",
-    "It references users.", "CREATE VIEW v AS SELECT 1 REFERENCES a;", "We ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c;",
+    "It references users.", "CREATE VIEW v AS SELECT 1 REFERENCES a;", "The ALTER TABLE a ADD step references the runbook;",
     "ALTER TABLE a ADD b int; The change REFERENCES c.", "ALTER TABLE a ADD b int -- REFERENCES c\n;", "CREATE TABLE a (éREFERENCES c);",
+    "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).", "```sql\nCREATE TABLE a (b text DEFAULT 'REFERENCES c');\n```",
+    "ALTER TABLE a ADD b text DEFAULT 'REFERENCES c';", "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```",
   ])("reads none in %j", (content) => expect(foreignKeyTables(content)).toEqual([]));
 });

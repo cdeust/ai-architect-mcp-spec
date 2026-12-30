@@ -7,23 +7,23 @@ const unspecified = (content: string, signal: string) => findAbsenceViolation(co
 
 describe("a security term of the lexicon", () => {
   it.each([
-    ["aes", "The Caesar cipher is out of scope."], ["hash", "The userhash column stays."], ["session", "Possession of the file is enough."],
+    ["aes", "The Caesar cipher is out of scope."], ["hash", "No hashish is sold."], ["session", "Possession of the file is enough."],
   ])("%j is not read in %j", (term, content) => expect(unspecified(content, term)).toBe(true));
 
   it.each([
-    ["aes", "AES-256-GCM"], ["hash", "createHash"], ["session", "SESSIONS"], ["tls", "over TLSv1.3"], ["pii", "no_pii_in_logs"], ["oauth", "OAuth2"], ["jwt", "JWTs"],
+    ["aes", "AES-256-GCM"], ["hash", "createHash"], ["hash", "The userhash column stays."], ["tls", "STARTTLS"], ["session", "SESSIONS"], ["tls", "over TLSv1.3"], ["pii", "no_pii_in_logs"], ["oauth", "OAuth2"], ["jwt", "JWTs"],
   ])("%j is read in %j", (term, content) => expect(unspecified(content, term)).toBe(false));
 
   it("counts for the lookups of the concepts too", () => {
     expect(matchesAny("Caesar", ["encryptionAtRestSignals"])).toBe(false);
     expect(matchesAny("AES", ["encryptionAtRestSignals"])).toBe(true);
-    expect(matchCount("Caesar at the userhash", ["cryptoSignals"])).toBe(0);
+    expect(matchCount("Caesar sold hashish", ["cryptoSignals"])).toBe(0);
     expect(matchCount("AES, then a hash", ["cryptoSignals"])).toBe(2);
   });
 
-  it("opts a rule out where it is a word, at any of its mentions", () => {
+  it("opts a rule out where it is read, at any of its mentions", () => {
     const far = " ".repeat(300);
-    expect(hasExplicitOptOut("The userhash is not applicable.", ["cryptoTopic"])).toBe(false);
+    expect(hasExplicitOptOut("The hashish is not applicable.", ["cryptoTopic"])).toBe(false);
     expect(hasExplicitOptOut(`A hash.${far}The hash is not applicable.`, ["cryptoTopic"])).toBe(true);
     expect(hasExplicitOptOut(`An XSS.${far}The xss is not applicable.`, ["injectionTopic"])).toBe(true);
     expect(hasExplicitOptOut(`A hash.${far}Not applicable.`, ["cryptoTopic"])).toBe(false);

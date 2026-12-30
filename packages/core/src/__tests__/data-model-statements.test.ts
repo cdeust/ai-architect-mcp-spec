@@ -1,4 +1,4 @@
-/** The declarations of a schema, found where a statement may start; the claims made of them are tested in @prd-gen/verification. */
+/** The declarations of a schema, found wherever they stand but in a sentence that declares nothing; the claims made of them are tested in @prd-gen/verification. */
 import { describe, expect, it } from "vitest";
 import { dataModelStatements } from "../index.js";
 
@@ -12,14 +12,46 @@ describe("dataModelStatements", () => {
     "CREATE TABLE statements as described in the runbook are out of scope;",
     "CREATE INDEX statements on large tables lock their writes; none is added.",
     "CREATE VIEW permission is not granted; CREATE TYPE is not used;",
-    "The CREATE TABLE statement (see the runbook) is run by hand; nothing else is.",
-    "There is no CREATE TYPE here;", "Neither INSERT, CREATE TABLE x (id int);", "The text 'CREATE TABLE x (id int);' is refused.",
-    "Créé CREATE TABLE x (id int);", "MY_CREATE TABLE x (id int);", "no\tCREATE TABLE x (id int);", "The text \"CREATE TABLE x (id int);\" is refused.",
-    "The text ‘CREATE TABLE x (id int);’ is refused.", "The text “CREATE TABLE x (id int);” is refused.", "Le texte «\u00a0CREATE TABLE x (id int);\u00a0» est refusé.",
-    "CREATE TABLE statements of users are out of scope;", "CREATE VIEW names as selected by the team;", "step 2 CREATE TABLE x (id int);",
+    "There is no CREATE TYPE here;", "MY_CREATE TABLE x (id int);",
+    "CREATE TABLE statements of users are out of scope;", "CREATE VIEW names as selected by the team;",
     "CREATE TABLE of contents;", "CREATE TABLE;", "`CREATE TABLE` `users` (id);", "CREATE TABLE users is planned; not written.",
+    "Both `a` and `b`, no CREATE TABLE and no migration;", "```sql\nSELECT 1;\n```\nNo CREATE TABLE and no migration;",
+    "A stray ` here.\n\nNo CREATE TABLE and no migration; another ` there.",
   ])("reads no declaration in the sentence %j", (content) => {
     expect(names(content)).toEqual([]);
+  });
+
+  it.each([
+    "Neither INSERT, @", "The text '@' is refused.", "The text \"@\" is refused.", "The text “@” is refused.", "Le texte «\u00a0@\u00a0» est refusé.",
+    "Créé @", "step 2 @", "The migration runs @", "- users, @", "op.execute(\"@\")", "EXECUTE '@';", "-- @", "/* @ */", "- users -- @",
+  ])("reads the declaration that stands at the @ of %j", (around) => {
+    for (const content of [around, `\`\`\`sql\n${around}\n\`\`\``]) {
+      expect(read(content.replace("@", "CREATE TABLE users (id int);")).map(([, name, text]) => [name, text]).at(-1), content)
+        .toEqual(["users", "CREATE TABLE users (id int);"]);
+    }
+  });
+
+  it.each([
+    ["CREATE TYPE money FROM decimal;", "money"], ["CREATE TYPE addr AS TABLE (id int);", "addr"], ["CREATE TYPE addr AS OBJECT (id int);", "addr"], ["CREATE TYPE status;", "status"], ["CREATE TYPE\n status\n;", "status"],
+    ["CREATE TABLE users -- the accounts\n(id int);", "users"], ["CREATE TABLE users /* the accounts */ (id int);", "users"], ["CREATE VIEW v AS -- active\nSELECT 1;", "v"],
+    ["CREATE /* a */ TABLE -- b\n users (id int);", "users"], ["CREATE TABLE IF /* new */ NOT EXISTS users (id int);", "users"], ["CREATE UNIQUE /* one */ INDEX u1 /* on */ ON users /* by */ (id);", "u1"],
+    ["CREATE TABLE a /* its schema */ . b (id int);", "a.b"],
+  ])("reads the declaration %j in prose and in code", (statement, name) => {
+    for (const content of [statement, `\`\`\`sql\n${statement}\n\`\`\``]) expect(read(content), content).toEqual([[`DDL-01-${name.toUpperCase().replace(".", "_")}`, name, statement]]);
+  });
+
+  it.each([
+    ["CREATE TABLE users ENGINE=x;", "users"], ["CREATE UNIQUE INDEX idx;", "idx"], ["CREATE TABLE and no migration;", "and"], ["CREATE TABLE IF NOT;", "IF"],
+    ["CREATE TABLE users /* CREATE by hand */ (id int);", "users"], ["CREATE TABLE users -- CREATE by hand\n> (id int);", "users"],
+  ])("reads %j in code, whatever follows its name, and not in prose", (statement, name) => {
+    for (const code of [`\`${statement}\``, `\`\` ${statement} \`\``, `\`\`\`sql\n${statement}\n\`\`\``, `~~~\n\n${statement}`, `> \`\`\`sql\n> ${statement}\n> \`\`\``]) {
+      expect(names(`It runs\n${code}`).map(([, found]) => found), code).toEqual([name]);
+    }
+    expect(names(`It runs ${statement}`)).toEqual([]);
+  });
+
+  it("reads a statement that only names its type at the start of a line or after another statement, and not after a word", () => {
+    expect(names("SELECT 1; CREATE TYPE status;\n  CREATE TYPE kind;\nNo CREATE TYPE there;").map(([, name]) => name)).toEqual(["status", "kind"]);
   });
 
   it("reads the declaration that follows a sentence about declarations, before the same semicolon", () => {
@@ -30,7 +62,13 @@ describe("dataModelStatements", () => {
   it("ends a statement at its semicolon, not at one in a string, a comment or a quoted name", () => {
     const statements = ["CREATE TABLE a (s TEXT DEFAULT 'x;y');", "CREATE TABLE b (s TEXT -- one; two\n);", "CREATE TABLE c (/* one;\ntwo; */ s TEXT);", "CREATE TABLE d (\"s;t\" TEXT);", "CREATE TYPE e;"];
     expect(read(statements.join("\n")).map(([, , text]) => text)).toEqual(statements);
-    expect(read("CREATE TABLE f (/* never closed; );")).toEqual([]);
+  });
+
+  it("ends a statement at the first semicolon there is when each one stands in a comment or a string", () => {
+    expect(read("CREATE TABLE f (/* never closed; );")).toEqual([["DDL-01-F", "f", "CREATE TABLE f (/* never closed;"]]);
+    expect(read("CREATE TABLE a (id int) -- one;\nCREATE TABLE b (id int) -- two;\nCREATE TABLE c (id int)").map(([, name, text]) => [name, text]))
+      .toEqual([["a", "CREATE TABLE a (id int) -- one;"], ["b", "CREATE TABLE b (id int) -- two;"]]);
+    expect(read("CREATE TABLE a -- one;\n(id int)").map(([, , text]) => text)).toEqual(["CREATE TABLE a -- one;"]);
   });
 
   it.each([

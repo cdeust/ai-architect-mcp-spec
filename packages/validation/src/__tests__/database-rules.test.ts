@@ -15,14 +15,14 @@ const NOTHING_DECLARED = "It adds no table, no type and no index, so this sectio
 
 describe("no_orphan_ddl", () => {
   it.each([
-    NOTHING_DECLARED, "This section holds no CREATE TYPE and nothing else.", "No CREATE TYPE statement is needed; the type stays.", "'CREATE TYPE quoted AS ENUM (1);'",
+    NOTHING_DECLARED, "This section holds no CREATE TYPE and nothing else.", "No CREATE TYPE statement is needed; the type stays.",
     "CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s status);", "CREATE TYPE Status AS ENUM ('a');\nCREATE TABLE t (s STATUS NOT NULL);",
     "CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE t (s status);", "CREATE TYPE \"order state\" AS ENUM ('a');\nCREATE TABLE t (s \"order state\");",
     "CREATE TABLE t (s status);\nCREATE TYPE status AS ENUM ('a')", "CREATE TABLE lonely (id int);",
   ])("finds none in %j", (content) => expect(orphans(content)).toEqual([]));
 
   it.each([
-    ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s text);", "status"], ["CREATE ENUM Status ('a');", "Status"],
+    ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s text);", "status"], ["CREATE ENUM Status ('a');", "Status"], ["EXECUTE 'CREATE TYPE quoted AS ENUM (1);'", "quoted"],
     ["CREATE TYPE status AS ENUM ('a')\n```\nEnd.", "status"], ["CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE public.t (s int);", "public.status"],
     ["CREATE TYPE état AS ENUM ('a');\nCREATE TABLE t (préétat int, états int);", "état"], ["CREATE TYPE \"a.b\" AS ENUM ('a');\nCREATE TABLE t (s axb);", "a.b"],
     ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (status_id int, my_status int, status$ int);", "status"],

@@ -85,10 +85,10 @@ export function phrases(...ids: ConceptId[]): string[] {
 }
 
 /**
- * Where `content` holds `phrase`: a security term as the word the claims are
- * read from (core/domain/security-terms.ts), so that "Caesar" names no AES;
- * any other phrase wherever its letters are, in any case, as the lexicon
- * holds stems ("encrypt", "anonymiz").
+ * Where `content` holds `phrase`: wherever its letters are, in any case, as
+ * the lexicon holds stems ("encrypt", "anonymiz"). A security term is read as
+ * the claims read it (core/domain/security-terms.ts), but in an ordinary word:
+ * "Caesar" names no AES.
  */
 export function* mentions(content: string, phrase: string): Generator<number> {
   const term = securityTerm(phrase);
