@@ -8,11 +8,9 @@
  * No LLM calls. No semantic understanding. The judges do that.
  */
 
-import type { SectionType, Claim } from "@prd-gen/core";
+import { dataModelStatements, securityMentions, type Claim, type SectionType } from "@prd-gen/core";
 import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
 import { itemEvidence, lineLocator, sectionEvidence } from "./claim-evidence.js";
-import { dataModelStatements } from "./data-model-statements.js";
-import { securityMentions } from "./security-terms.js";
 
 // No local ClaimType alias: every extractor accumulates into `const claims:
 // Claim[]`, so TypeScript already checks each `claim_type` literal against

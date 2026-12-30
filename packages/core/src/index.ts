@@ -128,6 +128,10 @@ export {
   type SubagentResponse,
 } from "./domain/agent.js";
 
+// What a section states: its schema declarations and its security terms
+export { dataModelStatements, foreignKeyTables, schemaDeclarations, statementWords, type SchemaDeclaration } from "./domain/data-model-statements.js";
+export { securityMentions, securityTerm, type SecurityMention } from "./domain/security-terms.js";
+
 // Utils
 export { fenceReader } from "./utils/fences.js";
 export { extractJsonObject, extractJsonValue } from "./utils/json-extract.js";

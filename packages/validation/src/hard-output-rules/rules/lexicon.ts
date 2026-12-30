@@ -39,6 +39,7 @@
  * that shared the same English-only defect.
  */
 
+import { securityTerm } from "@prd-gen/core";
 import type { LexiconConcept } from "./lexicon-types.js";
 import { SHARED_LEXICON } from "./lexicon-shared.js";
 import { SECURITY_LEXICON } from "./lexicon-security.js";
@@ -84,21 +85,32 @@ export function phrases(...ids: ConceptId[]): string[] {
 }
 
 /**
- * Count how many distinct phrases across the given concepts appear in
- * content (case-insensitive substring match). Mirrors the pre-existing
- * per-rule `signals.filter((s) => lowered.includes(s)).length` idiom, so
- * callers can drop this in as a threshold check without changing
- * threshold values.
+ * Where `content` holds `phrase`: a security term as the word the claims are
+ * read from (core/domain/security-terms.ts), so that "Caesar" names no AES;
+ * any other phrase wherever its letters are, in any case, as the lexicon
+ * holds stems ("encrypt", "anonymiz").
  */
-export function matchCount(content: string, ids: ConceptId[]): number {
+export function* mentions(content: string, phrase: string): Generator<number> {
+  const term = securityTerm(phrase);
+  if (term) {
+    for (const { index } of content.matchAll(term)) yield index;
+    return;
+  }
   const lowered = content.toLowerCase();
-  return phrases(...ids).filter((p) => lowered.includes(p)).length;
+  for (let at = lowered.indexOf(phrase); at !== -1; at = lowered.indexOf(phrase, at + phrase.length)) yield at;
+}
+
+/** Whether `content` holds `phrase` (mentions). */
+export const mentioned = (content: string, phrase: string): boolean => !mentions(content, phrase).next().done;
+
+/** Count how many distinct phrases across the given concepts `content` holds (mentions). */
+export function matchCount(content: string, ids: ConceptId[]): number {
+  return phrases(...ids).filter((p) => mentioned(content, p)).length;
 }
 
 /** True if content contains at least one phrase from the given concepts. */
 export function matchesAny(content: string, ids: ConceptId[]): boolean {
-  const lowered = content.toLowerCase();
-  return phrases(...ids).some((p) => lowered.includes(p));
+  return phrases(...ids).some((p) => mentioned(content, p));
 }
 
 /** Window (characters) searched around a topic mention for an opt-out marker. */
@@ -137,15 +149,13 @@ export function hasExplicitOptOut(
   const topicPhrases = phrases(...topicIds);
   const optOutPhrases = phrases("optOut");
   for (const topic of topicPhrases) {
-    let idx = lowered.indexOf(topic);
-    while (idx !== -1) {
+    for (const idx of mentions(content, topic)) {
       const start = Math.max(0, idx - OPT_OUT_WINDOW);
       const end = Math.min(lowered.length, idx + topic.length + OPT_OUT_WINDOW);
       const window = lowered.substring(start, end);
       for (const marker of optOutPhrases) {
         if (window.includes(marker)) return true;
       }
-      idx = lowered.indexOf(topic, idx + topic.length);
     }
   }
   return false;

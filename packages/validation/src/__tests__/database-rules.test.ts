@@ -1,0 +1,78 @@
+/**
+ * The rules on a schema read the declarations the claims are read from
+ * (core/domain/data-model-statements.ts): a sentence about DDL declares nothing.
+ */
+import { describe, expect, it } from "vitest";
+import { checkFKReferencesExist, checkNoNowInPartialIndexes, checkNoOrphanDDL } from "../hard-output-rules/rules/database-rules.js";
+
+const found = (rule: typeof checkNoOrphanDDL) => (content: string) => rule(content, "data_model").map(({ offendingContent }) => offendingContent);
+const orphans = found(checkNoOrphanDDL);
+const foreign = found(checkFKReferencesExist);
+const clocks = found(checkNoNowInPartialIndexes);
+
+// The Data Model of architect-os, step launcher-root-proven (2026-12-30): refused for a type named `and`.
+const NOTHING_DECLARED = "It adds no table, no type and no index, so this section holds no DDL statement: no CREATE TYPE and no CREATE TABLE exists to be referenced.";
+
+describe("no_orphan_ddl", () => {
+  it.each([
+    NOTHING_DECLARED, "This section holds no CREATE TYPE and nothing else.", "No CREATE TYPE statement is needed; the type stays.", "'CREATE TYPE quoted AS ENUM (1);'",
+    "CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s status);", "CREATE TYPE Status AS ENUM ('a');\nCREATE TABLE t (s STATUS NOT NULL);",
+    "CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE t (s status);", "CREATE TYPE \"order state\" AS ENUM ('a');\nCREATE TABLE t (s \"order state\");",
+    "CREATE TABLE t (s status);\nCREATE TYPE status AS ENUM ('a')", "CREATE TABLE lonely (id int);",
+  ])("finds none in %j", (content) => expect(orphans(content)).toEqual([]));
+
+  it.each([
+    ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s text);", "status"], ["CREATE ENUM Status ('a');", "Status"],
+    ["CREATE TYPE status AS ENUM ('a')\n```\nEnd.", "status"], ["CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE public.t (s int);", "public.status"],
+    ["CREATE TYPE état AS ENUM ('a');\nCREATE TABLE t (préétat int, états int);", "état"], ["CREATE TYPE \"a.b\" AS ENUM ('a');\nCREATE TABLE t (s axb);", "a.b"],
+    ["CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (status_id int, my_status int, status$ int);", "status"],
+  ])("finds the type %j never uses", (content, name) => {
+    expect(checkNoOrphanDDL(content, "data_model")).toEqual([expect.objectContaining({
+      rule: "no_orphan_ddl", sectionType: "data_model", offendingContent: `CREATE TYPE/ENUM ${name}`,
+      message: `Type '${name}' is defined but never referenced by any table or column`,
+    })]);
+  });
+});
+
+describe("fk_references_exist", () => {
+  const users = "CREATE TABLE users (id int);\n";
+  it.each([
+    NOTHING_DECLARED, `${users}Each order references the user it belongs to.`, `${users}CREATE TABLE o (u int REFERENCES users(id));`,
+    "CREATE TABLE IF NOT EXISTS users (id int);\nCREATE TABLE o (u int REFERENCES users);", "CREATE TABLE public.users (id int);\nCREATE TABLE o (u int references \"Users\" (id));",
+    "CREATE TABLE o (u int REFERENCES users);\nCREATE TABLE users (id int)", "CREATE TABLE o (parent int REFERENCES o);", "CREATE TABLE Users (id int);\nCREATE TABLE o (u int REFERENCES users);",
+    `${users}CREATE TABLE o (u int, -- references nothing yet\n note text DEFAULT 'REFERENCES ghosts', x int /* REFERENCES\n ghosts */);`,
+    `${users}CREATE TABLE o (preferences ghosts, references_ ghosts);`, "ALTER TABLE o ADD FOREIGN KEY (u) REFERENCES ghosts;", "CREATE VIEW v AS SELECT 1;",
+  ])("finds none in %j", (content) => expect(foreign(content)).toEqual([]));
+
+  it.each([
+    [`${users}CREATE TABLE o (u int REFERENCES ghosts(id));`, ["ghosts"]], [`${users}CREATE TABLE o (u int REFERENCES public.ghosts, v int references "more ghosts")`, ["public.ghosts", "more ghosts"]],
+    [`${users}ALTER TABLE users ADD CONSTRAINT fk FOREIGN KEY (g) REFERENCES ghosts;`, ["ghosts"]],
+    [`${users}ALTER TABLE IF EXISTS ONLY public.users\n ADD FOREIGN KEY (g) REFERENCES ghosts\n`, ["ghosts"]],
+    [`${users}CREATE VIEW ghosts AS SELECT 1;CREATE TABLE o (u int REFERENCES ghosts);`, ["ghosts"]],
+    ["CREATE TABLE a (id int)\n\nCREATE TABLE b (a int REFERENCES a, g int REFERENCES ghosts);", ["ghosts"]],
+  ])("finds the tables %j never creates", (content, names) => {
+    expect(checkFKReferencesExist(content, "data_model")).toEqual(names.map((name) => expect.objectContaining({
+      rule: "fk_references_exist", sectionType: "data_model", offendingContent: `REFERENCES ${name}`,
+      message: `Foreign key references table '${name}' which has no CREATE TABLE in the data model`,
+    })));
+  });
+});
+
+describe("no_now_in_partial_indexes", () => {
+  it.each([
+    "NO `NOW()` in a CREATE INDEX with WHERE: it is read once. NOW() is refused.", "CREATE INDEX i ON t (a) WHERE active;\nCREATE TABLE u (at timestamptz DEFAULT NOW());",
+    "CREATE INDEX i ON t (a) WHERE active\n\nCREATE TABLE u (at timestamptz DEFAULT NOW());", "CREATE INDEX i ON t (a) WHERE kind = 'NOW()'; -- NOW()",
+    "CREATE INDEX i ON t (a) WHERE active -- not NOW()\n;", "CREATE INDEX i ON t (date_trunc('day', NOW()));", "CREATE TABLE u (at timestamptz DEFAULT NOW());",
+    "CREATE INDEX i ON t (a) WHERE is_now();", "CREATE VIEW v AS SELECT 1 WHERE at > NOW();", "CREATE INDEX i ON t (now()) WHERE a;",
+  ])("finds none in %j", (content) => expect(clocks(content)).toEqual([]));
+
+  it.each([
+    "CREATE INDEX i ON t (a) WHERE at > NOW();", "CREATE UNIQUE INDEX CONCURRENTLY i ON t (a)\n where at > now ( ) - interval '1 day';",
+    "CREATE INDEX i ON t (a) WHERE at > CURRENT_TIMESTAMP;", "CREATE INDEX i ON t (a) WHERE b AND at > NOW()",
+  ])("finds the clock of %j", (content) => {
+    expect(checkNoNowInPartialIndexes(content, "data_model")).toEqual([expect.objectContaining({
+      rule: "no_now_in_partial_indexes", sectionType: "data_model", offendingContent: content,
+      message: "NOW()/CURRENT_TIMESTAMP in partial index WHERE clause — evaluated once at creation, not at query time",
+    })]);
+  });
+});

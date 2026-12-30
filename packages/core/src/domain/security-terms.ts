@@ -1,5 +1,6 @@
 /**
- * The security terms a section names, read as words.
+ * The security terms a section names, read as words, once for the claims made
+ * of it (@prd-gen/verification) and the lexicon of its rules (@prd-gen/validation).
  *
  * A term was once looked up as a run of letters, so "share" named SHA and
  * "possession" a session: architect-os run 52637433064 judged a claim about
@@ -13,7 +14,7 @@
  * Between two characters of which one is no letter ("content_sha256",
  * "SHA-256"), or where a capital starts a word: after a lower-case letter
  * ("createHash"), or after a capital and before a lower-case letter
- * ("JWTSigner"). The rule of identifierWords (claim-extractor.ts), as an
+ * ("JWTSigner"). The rule of identifierWords (claim-extractor.ts, verification), as an
  * assertion, so that a form may hold an edge itself ("OAuth", "JWTs").
  */
 const EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
@@ -61,3 +62,8 @@ export function securityMentions(content: string): SecurityMention[] {
     })
     .map(({ keyword, index }, at) => ({ id: `SEC-${(at + 1).toString().padStart(2, "0")}-${keyword.toUpperCase()}`, keyword, index }));
 }
+
+const BY_NAME = new Map(SECURITY_TERMS.map(({ keyword, re }) => [keyword.toLowerCase(), new RegExp(re.source, "gu")]));
+
+/** The pattern of every mention of the term `name` (in lower case), or nothing when it is not one of the terms. */
+export const securityTerm = (name: string): RegExp | undefined => BY_NAME.get(name);

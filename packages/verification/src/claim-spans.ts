@@ -5,7 +5,7 @@
  * deduplicating by claim_id, so id-free revision freezing can hold every
  * accepted span verbatim and forbid every refused span across rounds.
  */
-import type { SectionType } from "@prd-gen/core";
+import { dataModelStatements, securityMentions, type SectionType } from "@prd-gen/core";
 import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
 import {
   ARCH_PATTERNS,
@@ -16,8 +16,6 @@ import {
   testFunctionMatches,
 } from "./claim-extractor.js";
 import { lineLocator } from "./claim-evidence.js";
-import { dataModelStatements } from "./data-model-statements.js";
-import { securityMentions } from "./security-terms.js";
 
 const RISK_BULLET_RE = /^[-*][ \t]/;
 const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
