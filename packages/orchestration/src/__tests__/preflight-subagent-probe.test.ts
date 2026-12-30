@@ -10,7 +10,7 @@
  *   2. A response with an error, with no text, or no response at all stops
  *      the run at `preflight` on a `failed` action that carries the host's
  *      answer, names the plugin, says there is no degraded mode and gives
- *      the install commands the README documents.
+ *      the install commands docs/install.md documents.
  *   3. A response with text passes the preflight and moves the run to
  *      context detection.
  *   4. `skip_preflight: true` skips this probe as it skips the others.
@@ -33,8 +33,8 @@ import type { ActionResult } from "../types/actions.js";
 
 type Input = Parameters<typeof handlePreflight>[0];
 
-const README = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../../../../README.md"),
+const INSTALL_PAGE = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../../../docs/install.md"),
   "utf8",
 );
 
@@ -116,7 +116,7 @@ describe("preflight zetetic-team-subagents probe", () => {
     expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
   });
 
-  it("gives the install commands the README documents", () => {
+  it("gives the install commands docs/install.md documents", () => {
     const out = probeAnswer(throughMcpProbes(null).state, { error: "boom" });
     if (out.action.kind !== "failed") throw new Error("expected failed");
     const commands = out.action.reason
@@ -128,7 +128,7 @@ describe("preflight zetetic-team-subagents probe", () => {
       "claude plugin marketplace add cdeust/zetetic-team-subagents",
       "claude plugin install zetetic-team-subagents@zetetic-marketplace",
     ]);
-    for (const command of commands) expect(README).toContain(command);
+    for (const command of commands) expect(INSTALL_PAGE).toContain(command);
   });
 
   it.each([

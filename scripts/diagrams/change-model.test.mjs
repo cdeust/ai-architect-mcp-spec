@@ -52,19 +52,15 @@ describe("the committed change", () => {
     expect(requiredJobs(overlay({ [REQUIRED_PATH]: undefined }))).toEqual([]);
   });
 
-  it("is drawn in its order, one card per step with every job by the name GitHub shows, then the other workflows", () => {
+  it("is drawn in its order, one card per step: who acts and, in a few words, what happens", () => {
     const svg = REPO.read(CHANGE_VIEW_PATH);
-    expect(svg).toBe(renderChange(CHANGE, REPO));
+    expect(svg).toBe(renderChange(CHANGE));
     expect(svg.match(/<g id="change-/g)).toHaveLength(CHANGE.steps.length);
     CHANGE.steps.forEach((step, index) => {
       const texts = textsOf(groupOf(svg, `change-${index + 1}`));
       expect(texts.slice(0, 2)).toEqual([String(index + 1), { You: "YOU", GitHub: "GITHUB", Claude: "CLAUDE", Robot: "THE ROBOT" }[step.by]]);
-      const said = texts.join(" ");
-      const rows = [step.checks, step.wakes, step.requires, ...(step.jobs ?? []).map((job) => job.rows)].flatMap((each) => each ?? []);
-      for (const words of [step.title, step.says, step.also, ...rows.flat(), ...(step.holds ?? []).flatMap((group) => [group.title, ...group.rows.map(([, says]) => says), ...(group.also ?? [])])].filter(Boolean)) expect(said, step.title).toContain(words);
-      for (const { workflow } of step.jobs ?? []) expect(said).toContain(`Workflow ${workflowName(REPO.read(`${WORKFLOWS}/${workflow}`))}`);
+      expect(texts.slice(2).join(" ")).toBe(`${step.title} ${step.short}`);
     });
-    expect(textsOf(groupOf(svg, "beside")).join(" ")).toBe(`BESIDE THE STEPS ${CHANGE.beside.title} ${besideRows(CHANGE, REPO).flat().join(" ")}`);
   });
 
   it("says of the tests of the prompts what the pipeline view says: GitHub holds the switch, no file does", () => {
@@ -74,11 +70,8 @@ describe("the committed change", () => {
   });
 
   it("says in words what the image draws", () => {
-    const said = changeDescription(CHANGE, REPO);
-    for (const job of workflowJobs(REPO.read(GATE))) expect(said).toContain(`${job.id}, `);
-    for (const [name, says] of besideRows(CHANGE, REPO)) expect(said).toContain(`${name}, ${says}`);
-    expect(said).toContain("It waits when: the pull request is a draft; it is closed;");
-    expect(said).toContain("The owner merges by hand: a change that touches what judges the changes; a change from another copy of the repository;");
+    expect(changeDescription({ title: "How?", steps: [{ by: "You", title: "Open", short: "It starts." }, { by: "Robot", title: "Merge", short: "It ends." }] }))
+      .toBe("How? 1, You, Open: It starts. 2, Robot, Merge: It ends.");
   });
 });
 
@@ -113,7 +106,8 @@ describe("a workflow that moves away from the picture refuses it, by name", () =
     expect(codesOf(CHANGE, replaced(MERGE_PATH, "workflows: [gate, PR Review, Pipeline]", "workflows: [gate, PR Review]"))).toEqual(["CHANGE_WAKERS_DIFFER"]);
   });
 
-  it("a step by nobody the view knows, without code, or whose code is gone", () => {
+  it("a step by nobody the view knows, without its few words, without code, or whose code is gone", () => {
+    for (const short of [undefined, ""]) expect(refusals(broken((change) => { change.steps[0].short = short; }))).toEqual(["CHANGE_STEP_WITHOUT_SHORT Open a pull request"]);
     expect(refusals(broken((change) => { change.steps[0].by = "Cloud"; }))).toEqual(["CHANGE_BAD_ACTOR Open a pull request: Cloud"]);
     expect(refusals(broken((change) => { change.steps[0].code = []; }))).toEqual(["CHANGE_STEP_WITHOUT_CODE Open a pull request"]);
     expect(refusals(CHANGE, replaced(".github/gate/judge.sh", "rev=HEAD^1\n", "rev=HEAD\n"))).toEqual(["STRUCTURE_SYMBOL_ABSENT .github/gate/judge.sh:rev=HEAD^1\n"]);

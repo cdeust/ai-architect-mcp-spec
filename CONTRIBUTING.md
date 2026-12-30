@@ -12,8 +12,8 @@ shaped Phase 3 and Phase 4.
 A stateless reducer (`step(state, result?) → next_state, action`) packaged as
 an MCP server, with multi-judge verification, deterministic Hard Output Rules
 validation, and research-evidence-backed strategy selection. Ten workspace
-packages with strict Clean Architecture layering. See [README](README.md) for
-the architecture diagram.
+packages with strict Clean Architecture layering. See
+[How Spec works](docs/how-it-works.md) for the architecture diagram.
 
 ---
 

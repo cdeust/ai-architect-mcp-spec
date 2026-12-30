@@ -1,12 +1,12 @@
 /**
  * The install commands the preflight prints when a companion probe fails are
- * the ones the README documents, and every README companion install names its
+ * the ones docs/install.md documents, and every companion install there names its
  * marketplace.
  *
  * Proves:
  *   1. Each `/plugin marketplace add` and `/plugin install` line of the
  *      Cortex and ai-architect-mcp-codebase failure messages appears in the
- *      README's Companion ecosystem block as a `claude plugin …` command.
+ *      Companion ecosystem block of docs/install.md as a `claude plugin …` command.
  *   2. Every `claude plugin install` line of that block is qualified as
  *      `<plugin>@<marketplace>`: zetetic-team-subagents is listed in both
  *      `zetetic-marketplace` and Cortex's `cortex-plugins`, so an unqualified
@@ -24,14 +24,14 @@ import { describe, expect, it } from "vitest";
 import { handlePreflight } from "../handlers/preflight.js";
 import { newPipelineState } from "../index.js";
 
-const README = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../../../../README.md"),
+const PAGE = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../../../docs/install.md"),
   "utf8",
 );
 
 function companionBlock(): string {
-  const section = README.split("### Companion ecosystem")[1];
-  expect(section, "README has a Companion ecosystem section").toBeDefined();
+  const section = PAGE.split("## Companion ecosystem")[1];
+  expect(section, "docs/install.md has a Companion ecosystem section").toBeDefined();
   const block = /```bash\n([\s\S]*?)```/.exec(section ?? "");
   expect(block, "Companion ecosystem has a bash block").not.toBeNull();
   return block?.[1] ?? "";
@@ -65,7 +65,7 @@ function pluginCommands(advice: string): string[] {
     .map((line) => `claude ${line.slice(1)}`);
 }
 
-describe("preflight install advice matches the README", () => {
+describe("preflight install advice matches docs/install.md", () => {
   it.each([
     ["Cortex", null, "preflight_cortex_probe"],
     ["ai-architect-mcp-codebase", "/tmp/repo", "preflight_ai_architect_probe"],
@@ -78,7 +78,7 @@ describe("preflight install advice matches the README", () => {
     }
   });
 
-  it("every README companion install names its marketplace", () => {
+  it("every documented companion install names its marketplace", () => {
     const installs = companionBlock()
       .split("\n")
       .filter((line) => line.startsWith("claude plugin install "));

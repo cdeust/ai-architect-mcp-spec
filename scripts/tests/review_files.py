@@ -26,12 +26,17 @@ DOCUMENTS = (".md", ".txt")
 LISTS = {"JUDGES", "MEMORY"}  # where merge_hold.py keeps the names it holds
 # Named by them, and holding no merge: why, for each.
 RUN_BY_THE_PULL_REQUEST = "what the tests of a pull request are: it runs its own, and the review reads a change of them"
+GENERATED_BLOCKS = "REVIEW.md names its generated blocks as what is not to be reported, and takes no rule from it"
 ASIDE = {
     WORKFLOWS + "gate.yml": RUN_BY_THE_PULL_REQUEST + "; held as a gate workflow (test_ci_merge_rule.py)",
     WORKFLOWS + "pipeline.yml": RUN_BY_THE_PULL_REQUEST,
     "ci.json": "the same, but for the list the resolver reads in it, which the resolver compares by its value",
     WORKFLOWS + "tested-receipt.yml": "its receipt is observed, and holds nothing (SEC-009, phase B)",
-    "README.md": "REVIEW.md names its generated blocks as what is not to be reported, and takes no rule from it",
+    "README.md": GENERATED_BLOCKS,
+    "docs/capabilities.md": GENERATED_BLOCKS,
+    "docs/how-a-change-gets-in.md": GENERATED_BLOCKS,
+    "docs/how-it-works.md": GENERATED_BLOCKS,
+    "docs/playbook.md": GENERATED_BLOCKS,
 }
 # Held, and followed no further: named to say where a rule is written, so a session is not told to follow what they name.
 SAY_WHY = {

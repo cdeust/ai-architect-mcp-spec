@@ -5,11 +5,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, README_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
 import { ACTIONS_PATH, STRUCTURE_PATH, nextActionKinds, packageLayers, runSteps, validateStructure, workspacePackages } from "./structure-model.mjs";
 import { architectureDescription, renderArchitecture } from "./architecture-view.mjs";
 import { renderRun, runDescription } from "./run-view.mjs";
-import { figureDefects } from "./figure-check.mjs";
+import { PAGES } from "./doc-block.mjs";
 import { REPO, STRUCTURE, groupOf, overlay, source, textsOf } from "./test-support.mjs";
 
 const ACTIONS = `
@@ -41,7 +41,7 @@ function fake(packages) {
 }
 
 const CODE = [{ path: "src/step.ts", symbol: "go()" }];
-const step = (more) => ({ by: "Host", title: "S", says: "does it.", code: CODE, ...more });
+const step = (more) => ({ by: "Host", title: "S", short: "Does it.", says: "does it in full.", code: CODE, ...more });
 const PROOFS_PATH = STRUCTURE.architecture.proofs.path;
 const PROOFS = { path: PROOFS_PATH, title: "Proved", says: "Tables.", groups: [{ title: "Read by a", programs: [["holds", "must it wait"]] }] };
 const SERVER = "packages/mcp-server/src/index.ts";
@@ -51,8 +51,8 @@ const STARTS = {
 };
 const REACHES = [{ path: SERVER, symbol: 'execFile("git")' }];
 const structure = (layers, steps = []) => ({
-  architecture: { title: "Which?", lead: "L.", starts: STARTS, proofs: PROOFS, layers: layers.map((names) => ({ title: "R", packages: names.map((name) => ({ package: name, says: name })) })) },
-  run: { title: "Who?", lead: "Lead.", reaches: REACHES, parts: [{ title: "P", steps }] },
+  architecture: { title: "Which?", short: "L.", lead: "In full.", starts: STARTS, proofs: PROOFS, layers: layers.map((names) => ({ title: "R", packages: names.map((name) => ({ package: name, says: name })) })) },
+  run: { title: "Who?", short: "Lead.", lead: "In full.", reaches: REACHES, parts: [{ title: "P", steps }] },
 });
 
 describe("the committed structure", () => {
@@ -73,16 +73,11 @@ describe("the committed structure", () => {
 
   it("states in words what the images draw", () => {
     const repo = fake({ a: ["@x/c", "@x/b"], b: ["@x/c"], c: [] });
-    const drawn = structure([["a"], ["b"], ["c"]], [
-      step({ exchange: [{ from: "Host", carries: "go" }], stop: "it cannot" }),
-      step({ by: "You", chain: ["A", "B", "C"], back: "Again.", actions: [["ask_user", "ask"], ["done", "end"]] }),
-    ]);
-    drawn.architecture.layers[0].draft = { says: "enters." };
-    expect(architectureDescription(drawn, repo)).toBe(
-      "Which? L. Layer 1, R: a may use b (2), c (3). A draft: enters. Layer 2, R: b may use c (3). Layer 3, R: c may use no other package. " +
-      "Starts: One word. all: All of it. Started by: H. few: A few. Started by: K. Tools: look. Proved: Tables. Read by a: holds, must it wait.",
+    const drawn = structure([["a"], ["b"], ["c"]], [step(), step({ by: "You", title: "T" })]);
+    expect(architectureDescription(drawn.architecture, repo)).toBe(
+      "Which? L. Layer 1, R: a uses b (2), c (3). Layer 2, R: b uses c (3). Layer 3, R: c uses no other package.",
     );
-    expect(runDescription(drawn)).toBe("Who? Lead. 1, the host, S: does it. Host sends go. Stops if it cannot. 2, you, S: does it. A, then B, then C. Again. ask_user, ask; done, end.");
+    expect(runDescription(drawn.run)).toBe("Who? Lead. 1, Host: S. 2, You: T.");
   });
 });
 
@@ -95,16 +90,15 @@ describe("the images of the structure", () => {
       const texts = textsOf(groupOf(svg, `layer-${index + 1}`));
       expect(texts).toContain(layer.title);
       layer.packages.forEach((box, place) => {
-        const from = texts.indexOf("May use", texts.indexOf(box.package));
-        const until = place + 1 < layer.packages.length ? texts.indexOf(layer.packages[place + 1].package) : layer.draft ? texts.indexOf("A draft") : texts.length;
-        const said = texts.slice(from + 1, until).join(" ").split(", ");
+        const until = place + 1 < layer.packages.length ? texts.indexOf(layer.packages[place + 1].package) : texts.length;
+        const said = texts.slice(texts.indexOf(box.package) + 1, until).join(" ").split(", ");
         const held = packages.get(box.package).map((name) => `${name} (${layers.get(name)})`);
         expect(said.sort(), box.package).toEqual(held.length > 0 ? held.sort() : ["no other package"]);
       });
     });
   });
 
-  it("draws each step of a run with who acts, what it says and what passes", () => {
+  it("draws each step of a run with who acts and what happens, in a few words", () => {
     const svg = REPO.read(RUN_PATH);
     expect(svg).toBe(renderRun(STRUCTURE));
     const steps = runSteps(STRUCTURE.run);
@@ -112,17 +106,9 @@ describe("the images of the structure", () => {
     steps.forEach((each, index) => {
       const texts = textsOf(groupOf(svg, `step-${index + 1}`));
       expect(texts.slice(0, 2)).toEqual([String(index + 1), { Host: "THE HOST", Spec: "SPEC", You: "YOU" }[each.by]]);
-      const said = texts.join(" ");
-      for (const words of [each.title, each.says, ...(each.exchange ?? []).map((one) => one.carries), ...(each.chain ? [each.back] : []), ...(each.stop ? [each.stop] : []), ...(each.actions ?? []).flat(), ...(each.example?.says ?? []).flat()]) expect(said, each.title).toContain(words);
+      expect(texts.slice(2).join(" ")).toBe(`${each.title} ${each.short}`);
     });
-  });
-
-  it("points each arrow to the side that receives", () => {
-    const heads = (from) => [...renderRun(structure([], [step({ exchange: [{ from, carries: "go" }] })])).matchAll(/<path d="M([\d.]+) \d+L([\d.]+) \d+L\1 \d+"/g)].map(([, barb, tip]) => Math.sign(tip - barb));
-    // The first head of each is the one of the axis, which always enters the card.
-    expect(heads("Host")).toEqual([1, 1]);
-    expect(heads("Spec")).toEqual([1, -1]);
-    expect(figureDefects(renderRun(structure([], [step({ exchange: [{ from: "Spec", carries: "go" }] })])))).toEqual([]);
+    for (const part of STRUCTURE.run.parts) expect(textsOf(svg)).toContain(part.title);
   });
 });
 
@@ -145,6 +131,10 @@ describe("a structure the code contradicts is refused, by name", () => {
   it("a step by nobody the view knows, or a message from a side it does not hold", () => {
     expect(stepCodes({ by: "Cloud" })).toEqual(["STRUCTURE_BAD_ACTOR S: Cloud"]);
     expect(stepCodes({ exchange: [{ from: "You", carries: "x" }] })).toEqual(["STRUCTURE_BAD_ACTOR S: You"]);
+  });
+
+  it("a step the picture has no few words for", () => {
+    for (const short of [undefined, ""]) expect(stepCodes({ short })).toEqual(["STRUCTURE_STEP_WITHOUT_SHORT S"]);
   });
 
   it("a step without code, or that names code the repository does not hold", () => {
@@ -193,8 +183,9 @@ describe("a structure the code contradicts is refused, by name", () => {
     const raised = overlay({ [path]: REPO.read(path).replace("MAX_ATTEMPTS = 3", "MAX_ATTEMPTS = 4") });
     const { errors, views } = generate(raised);
     expect(errors).toEqual([]);
-    expect(staleViews(raised, views)).toEqual([RUN_PATH, README_PATH]);
-    expect(textsOf(views.get(RUN_PATH)).join(" ")).toContain("A broken rule sends it back: 4 attempts for each");
+    expect(staleViews(raised, views)).toEqual([RUN_PATH, PAGES["spec-structure"]]);
+    expect(textsOf(views.get(RUN_PATH)).join(" ")).toContain("A broken rule sends the draft back: 4 attempts.");
+    expect(views.get(PAGES["spec-structure"])).toContain("A broken rule sends it back: 4 attempts for each");
     const gone = overlay({ [path]: REPO.read(path).replace("MAX_ATTEMPTS = 3", "MAX_ATTEMPTS = LIMITS.draft") });
     expect(generate(gone)).toEqual({ errors: [{ code: "FACT_NOT_READ", where: `attempts: ${path} gives MAX_ATTEMPTS no single number` }], views: new Map() });
   });

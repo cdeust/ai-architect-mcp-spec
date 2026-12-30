@@ -12,6 +12,8 @@ import { withFacts } from "./code-facts.mjs";
 import { CHANGE_PATH, GATE_CHECKS_PATH, HOLDS_PATH, REQUIRED_PATH, WORKFLOWS, stepWorkflows } from "./change-model.mjs";
 import { ACTIONS_PATH, STRUCTURE_PATH, runSteps, servedFiles } from "./structure-model.mjs";
 import { DIGEST_PATH, SHARED_FILES } from "./shared-data.mjs";
+import { HERO_PATH } from "./hero-view.mjs";
+import { PAGES, beginOf, endOf } from "./doc-block.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const REPO = fileRepo(ROOT);
@@ -21,6 +23,9 @@ export const source = (path) => JSON.parse(REPO.read(path));
 export const SLICE = withFacts(source(SLICE_PATH), REPO).value;
 export const STRUCTURE = withFacts(source(STRUCTURE_PATH), REPO).value;
 export const CHANGE = withFacts(source(CHANGE_PATH), REPO).value;
+export const HERO = withFacts(source(HERO_PATH), REPO).value;
+/** The committed pages the generator writes blocks into, each once. */
+export const PAGE_PATHS = [...new Set(Object.values(PAGES))];
 /** The files the numbers of a source are read in. */
 const factFiles = (path) => Object.values(source(path).facts).flatMap((fact) => (fact.path ? [fact.path] : []));
 
@@ -38,8 +43,9 @@ const CHANGE_SOURCES = [
   ...CHANGE.steps.flatMap((step) => [...stepWorkflows(step), ...step.code.map((entry) => entry.path)]),
   ...CHANGE.beside.code.map((entry) => entry.path),
 ];
-/** Every file the generator needs beside the slice, its evidence and the README. */
+/** Every file the generator needs beside the slice and its evidence. */
 export const SOURCES = [
+  HERO_PATH, ...PAGE_PATHS,
   DIGEST_PATH, ...SHARED_FILES.map((name) => `docs/diagrams/${name}`), ...STRUCTURE_SOURCES, ...CHANGE_SOURCES, ...factFiles(SLICE_PATH),
   ...SLICE.stages.map((stage) => stage.example.path),
 ];
@@ -60,6 +66,20 @@ export const vitestImports = 'import { describe, it, test } from "vitest";\n';
 /** The marker a test carries for the capability `id`, built so no file of these tests carries one itself. */
 export const mark = (id) => ["spec-slice", id].join(": ");
 export const codes = (slice, repo = REPO) => validateSlice(slice, repo).map((error) => error.code);
+
+/** A generated block of a committed page, whole. */
+export function blockOf(name) {
+  const page = REPO.read(PAGES[name]);
+  return page.slice(page.indexOf(beginOf(name)), page.indexOf(endOf(name)) + endOf(name).length);
+}
+/** What a numbered entry of a block says, its Markdown escapes undone: from its number and title to the next one, or to a heading. */
+export function entryOf(block, number, title) {
+  const plain = block.replace(/\\(.)/g, "$1");
+  const start = plain.indexOf(`\n${number}. **${title}`);
+  if (start === -1) return "";
+  const rest = plain.slice(start + 1);
+  return rest.split(/\n(?=\d+\. \*\*|#|<!--)/)[0];
+}
 
 /** The group `id` of an SVG, whole, with the groups it holds; empty when there is none. */
 export function groupOf(svg, id) {

@@ -38,14 +38,14 @@ const KEYS = {
   playbook: ["title", "pdf", "sha256", "figure", "outside_figure"],
   practice: ["id", "title", "column", "pages", "outside"],
   edge: ["from", "to", "kind"],
-  stage: ["id", "number", "title", "owner", "runs", "text", "example"],
+  stage: ["id", "number", "title", "owner", "runs", "short", "text", "example"],
   example: ["path", "title", "says"],
   architect_os: ["repository", "commit", "note"],
   capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap", "missing"],
   absent: ["path", "symbol"],
   code: ["path", "symbol"],
   test: ["path", "title", "mentions"],
-  live: ["id", "date", "spec_commit", "record", "exercised", "not_exercised"],
+  live: ["id", "date", "spec_commit", "record", "exercised", "outcome", "not_exercised"],
   record: ["repository", "commit", "path"],
 };
 
@@ -136,7 +136,7 @@ function checkStages(slice, repo, errors) {
     const where = `stages[${index}]`;
     if (stage.number !== index + 1) errors.push({ code: "SLICE_STAGE_ORDER", where });
     if (!OWNERS.includes(stage.owner)) errors.push({ code: "SLICE_BAD_OWNER", where });
-    if (!isText(stage.title) || !isText(stage.text)) errors.push({ code: "SLICE_MISSING_TEXT", where });
+    if (!isText(stage.title) || !isText(stage.short) || !isText(stage.text)) errors.push({ code: "SLICE_MISSING_TEXT", where });
     checkExample(stage.example, `${where}.example`, repo, errors);
   });
   if (keysOf("architect_os", slice.architect_os, "architect_os", errors)) {
@@ -380,7 +380,9 @@ function checkLiveRuns(slice, errors) {
       if (!SAFE_PATH.test(repository) || !SAFE_PATH.test(path)) errors.push({ code: "SLICE_BAD_PATH", where: `${where}.record` });
     }
     if (!/^[0-9a-f]{40}$/.test(run.spec_commit)) errors.push({ code: "SLICE_BAD_COMMIT", where: `${where}.spec_commit` });
-    if (!isText(run.not_exercised)) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.not_exercised` });
+    for (const key of ["outcome", "not_exercised"]) {
+      if (!isText(run[key])) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.${key}` });
+    }
     if (!isList(run.exercised)) return errors.push({ code: "SLICE_NOT_LIST", where: `${where}.exercised` });
     for (const id of run.exercised) {
       if (!ready.has(id)) errors.push({ code: "LIVE_RUN_NOT_READY", where: `${where}:${id}` });

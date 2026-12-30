@@ -1,7 +1,7 @@
 /** A text is measured before it is placed, refused by name when it does not fit, and never becomes markup. */
 
 import { describe, expect, it } from "vitest";
-import { badge, badgeWidth, esc, fit, measure, wrap } from "./svg-kit.mjs";
+import { badge, esc, fit, measure, wrap } from "./svg-kit.mjs";
 
 describe("the marks of a view", () => {
   it("measures each role at the widest advance of its font stack, and refuses what it cannot measure", () => {
@@ -43,8 +43,7 @@ describe("the marks of a view", () => {
 
   it("draws a badge as one group that carries its word", () => {
     expect(badge("next", 10, 20)).toBe('<g class="badge" data-status="next"><rect x="10" y="3" width="20" height="22" rx="5" fill="#ffffff" stroke="#61554e" stroke-width="2" stroke-dasharray="3 2.5"/><text x="40" y="20" data-type-role="badge" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="19" font-weight="600" fill="#61554e">next</text></g>');
-    expect(badge("covered", 0, 20)).toContain('fill="#0a693c" stroke="#0a693c" stroke-width="2"/>');
-    expect(badge("partial", 0, 20)).toContain('fill="#845b00" stroke="#845b00" stroke-width="2"/>');
-    expect(badgeWidth("next")).toBeCloseTo(30 + 4 * 11.457, 10);
+    expect(badge("ready", 0, 20)).toContain('fill="#0a693c" stroke="#0a693c" stroke-width="2"/>');
+    expect(badge("gap", 0, 20)).toContain('fill="#845b00" stroke="#845b00" stroke-width="2"/>');
   });
 });

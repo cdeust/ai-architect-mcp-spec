@@ -3,9 +3,11 @@
 import { describe, expect, it } from "vitest";
 import { numberOf, withFacts } from "./code-facts.mjs";
 import { CHANGE_PATH } from "./change-model.mjs";
-import { CHANGE_VIEW_PATH, FLOW_PATH, README_PATH, RUN_PATH, SLICE_PATH, generate, staleViews } from "./spec-diagrams.mjs";
+import { SLICE_PATH, generate, staleViews } from "./spec-diagrams.mjs";
 import { STRUCTURE_PATH } from "./structure-model.mjs";
-import { REPO, overlay, source, textsOf } from "./test-support.mjs";
+import { HERO_PATH } from "./hero-view.mjs";
+import { PAGES } from "./doc-block.mjs";
+import { REPO, overlay, source } from "./test-support.mjs";
 
 const repo = { read: (path) => ({ "limits.ts": "export const TRIES = 3;\nexport const SIZE: number = 2 * 1_024;\nconst one = { cap: 1 };\nconst other = { cap: 7 };\n" })[path] };
 const TRIES = { path: "limits.ts", symbol: "TRIES" };
@@ -70,14 +72,15 @@ describe("a number the code does not hold is refused, by name", () => {
   });
 });
 
-describe("a constant that moves makes the committed pictures stale, and one that is gone refuses them", () => {
-  // Each number a picture states: where the code holds it, the line that gives it, the views that say it and what they then say.
+describe("a constant that moves makes the committed pages stale, and one that is gone refuses them", () => {
+  const [HOW, WORKS, CHANGES] = [PAGES["spec-structure"], PAGES["spec-slice"], PAGES["spec-change"]];
+  // Each number a page states: where the code holds it, the line that gives it, the pages that say it and what they then say.
   const held = [
-    ["the repairs of a hosted Define", "packages/orchestration/src/handlers/define-findings.ts", "HOSTED_REVISIONS = 2", "HOSTED_REVISIONS = 5", [FLOW_PATH, RUN_PATH], "5 times at most"],
-    ["the revisions of a Plan", "packages/orchestration/src/types/plan-review.ts", "MAX_PLAN_REVISIONS = 2", "MAX_PLAN_REVISIONS = 1", [RUN_PATH], "go back to A, once at most"],
-    ["the retries of a judge's reply", "packages/orchestration/src/types/state/verification-plan.ts", "REVIEW_REPLY_RETRIES = 1", "REVIEW_REPLY_RETRIES = 2", [RUN_PATH], "asked for twice more"],
-    ["the readings of a refused claim", "packages/orchestration/src/types/state/verification-plan.ts", "REFUSAL_READINGS = 3", "REFUSAL_READINGS = 5", [RUN_PATH], "at most 5 readings"],
-    ["the reviews of a pull request", "scripts/ci_review_runs.py", '"cap": 3,', '"cap": 4,', [CHANGE_VIEW_PATH], "gets 4 reviews, and one more"],
+    ["the repairs of a hosted Define", "packages/orchestration/src/handlers/define-findings.ts", "HOSTED_REVISIONS = 2", "HOSTED_REVISIONS = 5", [HOW, WORKS], "5 times at most"],
+    ["the revisions of a Plan", "packages/orchestration/src/types/plan-review.ts", "MAX_PLAN_REVISIONS = 2", "MAX_PLAN_REVISIONS = 1", [HOW], "go back to A, once at most"],
+    ["the retries of a judge's reply", "packages/orchestration/src/types/state/verification-plan.ts", "REVIEW_REPLY_RETRIES = 1", "REVIEW_REPLY_RETRIES = 2", [HOW], "asked for twice more"],
+    ["the readings of a refused claim", "packages/orchestration/src/types/state/verification-plan.ts", "REFUSAL_READINGS = 3", "REFUSAL_READINGS = 5", [HOW], "at most 5 readings"],
+    ["the reviews of a pull request", "scripts/ci_review_runs.py", '"cap": 3,', '"cap": 4,', [CHANGES], "gets 4 reviews, and one more"],
   ];
   it.each(held)("%s", (_name, path, given, moved, stale, says) => {
     const text = REPO.read(path);
@@ -85,15 +88,15 @@ describe("a constant that moves makes the committed pictures stale, and one that
     const changed = overlay({ [path]: text.replace(given, moved) });
     const { errors, views } = generate(changed);
     expect(errors).toEqual([]);
-    expect(staleViews(changed, views)).toEqual([...stale, README_PATH]);
-    for (const view of stale) expect(textsOf(views.get(view)).join(" ")).toContain(says);
+    expect(staleViews(changed, views)).toEqual(stale);
+    for (const page of stale) expect(views.get(page)).toContain(says);
     const gone = generate(overlay({ [path]: text.replace(given, "") }));
     expect([...new Set(gone.errors.map((error) => error.code))]).toEqual(["FACT_NOT_READ"]);
     expect(gone.views.size).toBe(0);
   });
 
   it("and a number typed back into a source refuses every view", () => {
-    for (const path of [SLICE_PATH, STRUCTURE_PATH, CHANGE_PATH]) {
+    for (const path of [HERO_PATH, SLICE_PATH, STRUCTURE_PATH, CHANGE_PATH]) {
       const typed = { ...source(path), title: "Seven steps" };
       const { errors, views } = generate(overlay({ [path]: JSON.stringify(typed) }));
       expect(errors).toEqual([{ code: "FACT_TYPED_BY_HAND", where: "title: Seven steps" }]);

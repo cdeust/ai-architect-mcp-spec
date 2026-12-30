@@ -100,8 +100,10 @@
    What the gate runs of the pull request itself, what runs the proofs and what Python runs
    compiled were held before ([the others](proved-ci-decisions.md)). A test finds the
    files again, from the workflows, from what their programs load and from the documents their
-   texts name, and fails when one is not held. `README.md` is left out: `REVIEW.md` names its
-   generated blocks as what not to report, and takes no rule from it. `pipeline.yml` and the
+   texts name, and fails when one is not held. `README.md`, `docs/capabilities.md`,
+   `docs/how-a-change-gets-in.md`, `docs/how-it-works.md` and `docs/playbook.md` are left out:
+   `REVIEW.md` names their generated blocks as what not to report, and takes no rule from them.
+   `pipeline.yml` and the
    commands of `ci.json` say what the tests are; a change of them stays with the review. From 1
    November to 23 December 2026, 13 of the 54 commits of `main` touched what the owner now merges.
 11. **What a merge changes is read from the merge.** The resolver fetches `main` and the head

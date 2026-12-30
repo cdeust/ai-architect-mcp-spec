@@ -1,17 +1,19 @@
 /**
- * Each view holds only what the paper look admits, at the scale a
- * phone shows: its elements, its colours, its roles, its opening, and a status
- * word nowhere but in its badge.
+ * Each view holds only what the paper look admits: its elements, its colours,
+ * its roles at the scale of a phone, or at that of the banner, its opening, and
+ * a status word nowhere but in its badge.
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, RUN_PATH, SLICE_PATH } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, HERO_VIEW_PATH, RUN_PATH, SLICE_PATH } from "./spec-diagrams.mjs";
 import { CHANGE_PATH } from "./change-model.mjs";
 import { STRUCTURE_PATH } from "./structure-model.mjs";
+import { HERO_PATH } from "./hero-view.mjs";
+import { BANNER } from "./banner-kit.mjs";
 import { LOOK } from "./svg-kit.mjs";
 import { REPO, textsOf } from "./test-support.mjs";
 
-const VIEWS = [[FLOW_PATH, SLICE_PATH], [PLAYBOOK_PATH, SLICE_PATH], [ARCHITECTURE_PATH, STRUCTURE_PATH], [RUN_PATH, STRUCTURE_PATH], [CHANGE_VIEW_PATH, CHANGE_PATH]]
+const VIEWS = [[HERO_VIEW_PATH, HERO_PATH], [FLOW_PATH, SLICE_PATH], [ARCHITECTURE_PATH, STRUCTURE_PATH], [RUN_PATH, STRUCTURE_PATH], [CHANGE_VIEW_PATH, CHANGE_PATH]]
   .map(([path, source]) => [path, REPO.read(path), source]);
 const attributesOf = (written) => Object.fromEntries([...written.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
 /** Every colour the look names: its palette and the strokes, washes and words of its statuses. */
@@ -51,7 +53,7 @@ describe.each(VIEWS)("%s", (path, svg, source) => {
     const marks = [...svg.matchAll(/<!--[\s\S]*?-->|<([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*\/?>/g)];
     expect(marks.filter(([, name]) => name === undefined)).toHaveLength(2);
     const tags = marks.filter(([, name]) => name !== undefined);
-    expect(tags.length).toBeGreaterThan(50);
+    expect(tags.filter(([, name]) => name === "text")).toHaveLength(textsOf(svg).length);
     for (const [, name, written] of tags) {
       expect(LOOK.closed.elements, name).toContain(name);
       for (const [key, value] of Object.entries(attributesOf(written)).filter(([each]) => each !== "xmlns")) {
@@ -63,14 +65,15 @@ describe.each(VIEWS)("%s", (path, svg, source) => {
     expect(svg).not.toMatch(/href|url\(|@import|<script|filter/);
   });
 
-  it("gives each text its role, the role's family, size and weight, and 18 units at least", () => {
+  it("gives each text its role, the role's family, size and weight, and the smallest size of its scale at least", () => {
+    const [scale, smallest] = path === HERO_VIEW_PATH ? [BANNER.type, 16] : [LOOK.portrait.type, 18];
     const texts = [...svg.matchAll(/<text ([^>]*)>/g)].map(([, written]) => attributesOf(written));
-    expect(texts.length).toBeGreaterThan(20);
+    expect(texts).toHaveLength(textsOf(svg).length);
     for (const read of texts) {
-      const type = LOOK.portrait.type[read["data-type-role"]];
+      const type = scale[read["data-type-role"]];
       expect(type, JSON.stringify(read)).toBeDefined();
       expect(read["font-size"]).toBe(String(type.size));
-      expect(type.size).toBeGreaterThanOrEqual(18);
+      expect(type.size).toBeGreaterThanOrEqual(smallest);
       expect(read["font-family"]).toBe(type.family === "sans" ? undefined : LOOK.families[type.family]);
       expect(read["font-weight"]).toBe(type.bold ? "600" : undefined);
     }
@@ -78,18 +81,22 @@ describe.each(VIEWS)("%s", (path, svg, source) => {
     expect(svg).toContain("Typography (SVG units)");
   });
 
-  it("opens as every view does, 720 wide: the kicker, a question, the accent rule and its dot", () => {
-    expect(svg).toMatch(/^<svg [^>]*viewBox="0 0 720 \d+" width="720"/);
-    expect(svg).toMatch(/<text x="32" y="52" data-type-role="label"[^>]*>AI-ARCHITECT-MCP-SPEC · [^<]+<\/text>/);
-    expect(svg).toMatch(/<text x="32" y="112" data-type-role="diagram-title"/);
+  it("opens as its kind does: the kicker, a question, the accent rule and its dot", () => {
+    const banner = path === HERO_VIEW_PATH;
+    const [size, kicker, title] = banner ? ["838 340", [21, 34], [21, 76]] : ["720 \\d+", [32, 52], [32, 112]];
+    expect(svg).toMatch(new RegExp(`^<svg [^>]*viewBox="0 0 ${size}" width="${size.split(" ")[0]}"`));
+    expect(svg).toMatch(new RegExp(`<text x="${kicker[0]}" y="${kicker[1]}" data-type-role="label"[^>]*>${banner ? "" : "AI-ARCHITECT-MCP-SPEC · "}[^<]+</text>`));
+    expect(svg).toContain(`<text x="${title[0]}" y="${title[1]}" data-type-role="diagram-title"`);
     expect(/<title id="t">([^<]+)<\/title>/.exec(svg)[1]).toMatch(/\?$/);
-    const rule = new RegExp(`<path d="M32 (\\d+)H170" fill="none" stroke="${LOOK.colours.accent}" stroke-width="3"/>\n<circle cx="178" cy="(\\d+)"`).exec(svg);
+    const [from, to, dot] = banner ? [21, 139, 146] : [32, 170, 178];
+    const rule = new RegExp(`<path d="M${from} (\\d+)H${to}" fill="none" stroke="${LOOK.colours.accent}" stroke-width="3"/>\n<circle cx="${dot}" cy="(\\d+)"`).exec(svg);
     expect(rule[1]).toBe(rule[2]);
   });
 
   it("keeps a status word inside its badge only", () => {
     const texts = textsOf(svg.replace(/<g class="badge"[^>]*>.*?<\/g>/g, ""));
-    expect(texts.length).toBeGreaterThan(20);
+    expect(texts).toHaveLength(textsOf(svg).length - svg.split('class="badge"').length + 1);
+    expect(texts.length).toBeGreaterThan(0);
     expect(texts.filter((said) => /\b(ready|gap|next|covered|planned|partial)\b/i.test(said))).toEqual([]);
   });
 

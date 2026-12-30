@@ -80,7 +80,7 @@ Work in a worktree, on a branch from the current `main`
    Commit `packages/mcp-server/dist` (add untracked files), `mcp-server/index.js`,
    `mcp-server/package.json` and `mcp-server/package-lock.json`.
 5. **Test count**: `node scripts/check-doc-claims.mjs --fix` rewrites the count
-   quoted in `README.md`, `package.json`, `manifest.json`, both
+   quoted in `package.json`, `manifest.json`, both
    `.claude-plugin` files and `.bestpractices.json`. Run it last, after any
    test was added.
 6. **Run what CI and `release.yml` run**:

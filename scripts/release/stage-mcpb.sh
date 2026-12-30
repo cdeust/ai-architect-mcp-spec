@@ -41,7 +41,9 @@ mkdir -p "${STAGE_DIR}/packages/skill"
 # Core runtime files
 cp manifest.json "${STAGE_DIR}/"
 cp icon.png "${STAGE_DIR}/" 2>/dev/null || true
-cp README.md "${STAGE_DIR}/"
+# The README is read there without docs/ beside it: its links and its picture
+# go to the repository, at the tag of this version.
+node scripts/release/shipped-page.mjs README.md > "${STAGE_DIR}/README.md"
 cp LICENSE "${STAGE_DIR}/"
 cp PRIVACY.md "${STAGE_DIR}/"
 

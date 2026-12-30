@@ -51,6 +51,7 @@
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
+      "short": "Spec reads the request and asks you what is left open.",
       "runs": ["banner", "preflight", "context_detection", "input_analysis", "feasibility_gate", "clarification"],
       "text": "Spec reads the request, has Codebase read your code when you name a folder, and asks you what is left open.",
       "example": {
@@ -62,6 +63,7 @@
         ]
       } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
+      "short": "Rules check each draft, then independent reviewers judge it.",
       "runs": ["budget", "section_generation", "jira_generation", "file_export", "self_check"],
       "text": "The PRD says what to build. Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding. A hosted run, a job on GitHub, asks nobody: the drafter repairs them, {hosted_revisions:times} at most.",
       "example": {
@@ -72,6 +74,7 @@
         ]
       } },
     { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
+      "short": "You accept the specification. One model drafts the Plan, another one reviews it.",
       "runs": ["implementation_gate", "finalize"],
       "text": "You accept the Define, the reviewed specification. From it, one model drafts the Plan, the changes to make, and another one reviews it.",
       "example": {
@@ -84,7 +87,7 @@
   ],
   "architect_os": {
     "repository": "cdeust/architect-os",
-    "commit": "650bb763231934207a42689673bb3734f39c406b",
+    "commit": "d22181d1bc5744ff26916ab755679f758072a4fa",
     "note": "Spec's stages run inside the station of Spec in the picture the repositories share. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so no status of theirs is given here. What the paired rows say is missing was read in architect-os at this commit:"
   },
   "capabilities": [
@@ -314,11 +317,6 @@
       "missing": "The latest release is older than the review of the Plan, so architect-os takes Spec from a commit."
     },
     {
-      "id": "gated-live-run", "stage": "paired", "title": "A real request carried through to a merge",
-      "status": "next", "roadmap": "P-3",
-      "missing": "Real runs have given a Define and a Plan; none has passed the tests on GitHub and been merged yet."
-    },
-    {
       "id": "model-evals-live", "stage": "paired", "title": "Tests of the prompts with real models",
       "status": "next", "practice": "evals", "page": 34, "roadmap": "P-5",
       "missing": "Every nightly run with real models ended red, and they are switched off."
@@ -330,21 +328,32 @@
       "record": { "repository": "cdeust/architect-os", "commit": "35ea1edded67cf077c9b3bbd06fc9ccbfda212b0",
         "path": "docs/design/journal/162-premiere-boucle-reelle-clsx.md" },
       "exercised": ["scope-review", "define-handoff", "plan-review"],
-      "not_exercised": "The record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself)."
+      "outcome": "The first live paired run: architect-os drove a bundle of Spec built from main, not a release (d3d0d8a9...), with real models against cdeust/clsx-aos-demo. Spec answered reviewed, with Define clear and Plan clear (claude-sonnet-5-5 drafted, claude-opus-5-5 reviewed). architect-os then ran plan, admit, step (16 of 16 acceptance criteria met, 59 s, $0.2359) and deliver, which opened clsx-aos-demo#1. The record says that D5 ran live in earlier trials on 3 December.",
+      "not_exercised": "No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself). The target declared no gate and no CI. The record does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions."
     },
     {
       "id": "run_mxhk7r8s_f403ym", "date": "2026-12-10", "spec_commit": "c14b87d1522cde1f40d8b6c5c6532df16548e2cb",
       "record": { "repository": "cdeust/architect-os", "commit": "f0773e1c9a62a30d7f45d52a880e0831c98f2fb1",
         "path": "docs/design/journal/233.md" },
       "exercised": ["scope-review", "define-handoff", "plan-proposal", "plan-review", "plan-files-risks"],
-      "not_exercised": "Real Claude subscription sessions ran plan:spec through plan prepare and plan summary, and the files and risks of the drafted Plan reached the approval screen. No Plan approval, Step, Deliver, host gate or hosted CI ran, no codebase graph, and no review dossier was read. The later local replay (architect-os journal 244) used scripted model replies."
+      "outcome": "Real Claude subscription sessions ran plan:spec through plan prepare and plan summary, and the files and risks of the drafted Plan reached the approval screen.",
+      "not_exercised": "No Plan approval, Step, Deliver, host gate or hosted CI ran, no codebase graph, and no review dossier was read. The later local replay (architect-os journal 244) used scripted model replies."
     },
     {
       "id": "architect-os#372 and #373", "date": "2026-12-21", "spec_commit": "a7277de4b8d29b7f2c144cf9e0108f15bc9dc934",
       "record": { "repository": "cdeust/architect-os", "commit": "650bb763231934207a42689673bb3734f39c406b",
         "path": "docs/design/journal/397.md" },
       "exercised": ["scope-review", "define-handoff", "hosted-plan", "plan-proposal", "plan-review"],
-      "not_exercised": "Hosted jobs of architect-os published the Define (#372) and the Plan (#373) of one intent, and both were merged. The Build that followed was refused by its review, so there was no delivery, no gate and no CI, and no review dossier was read."
+      "outcome": "Hosted jobs of architect-os published the Define (#372) and the Plan (#373) of one intent, and both were merged. The Build that followed was refused by its review.",
+      "not_exercised": "There was no delivery, no gate and no CI, and no review dossier was read."
+    },
+    {
+      "id": "architect-os#454, #455, #457 and #458", "date": "2026-12-30", "spec_commit": "d83e584117aab795e7fb2fb858d68d4647d1e390",
+      "record": { "repository": "cdeust/architect-os", "commit": "d22181d1bc5744ff26916ab755679f758072a4fa",
+        "path": "steps/launcher-root-delivered/report.md" },
+      "exercised": ["scope-review", "define-handoff", "hosted-plan", "plan-proposal", "plan-review"],
+      "outcome": "The first complete hosted run: an intent (#454), its Define (#455), its Plan (#457) and the built change (#458), which passed the gate of architect-os and its CI and was merged. It ran with Claude, on a small change in architect-os itself.",
+      "not_exercised": "No complete run has used OpenAI yet, or a repository the owner does not own. No review dossier was read."
     }
   ]
 }

@@ -10,10 +10,13 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
-  ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
+  ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, HERO_VIEW_PATH, RUN_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
-import { BEGIN, END, LOOP_END } from "./readme-block.mjs";
-import { REPO, ROOT, SLICE, SOURCES, groupOf, overlay, source } from "./test-support.mjs";
+import { PAGES, beginOf, endOf } from "./doc-block.mjs";
+import { PAGE_PATHS, REPO, ROOT, SLICE, SOURCES, blockOf, groupOf, overlay, source } from "./test-support.mjs";
+
+/** What the command writes, in its order. */
+const VIEWS = [HERO_VIEW_PATH, FLOW_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, ...PAGE_PATHS];
 
 // Each process a case starts is bounded by this guard, which fails the case by name (ETIMEDOUT); a case has no clock of
 // its own: Vitest's default of 5 s, which no configuration declared, timed the host (5,121 ms on a loaded one).
@@ -24,8 +27,9 @@ vi.setConfig({ testTimeout: 0 });
 describe("a view edited by hand is refused", () => {
   const edits = [
     ["a next item redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals-live"), groupOf(svg, "cap-model-evals-live").replace(/>next</, ">ready<"))],
-    ["a planned practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-status="planned"', 'id="practice-evals" data-status="covered"')],
-    ["a README row turned ready", README_PATH, (md) => md.replace("| Tests of the prompts with real models | Paired loop | `next`", "| Tests of the prompts with real models | Paired loop | `ready`")],
+    ["a planned practice said covered", PAGES["spec-playbook"], (md) => md.replace("`planned`, 1 of 2 built", "`covered`, 1 of 2 built")],
+    ["the finding of the example redrawn", HERO_VIEW_PATH, (svg) => svg.replace("They disagree", "They agree")],
+    ["a row of a capability turned ready", PAGES["spec-slice"], (md) => md.replace("| Tests of the prompts with real models | Paired loop | `next`", "| Tests of the prompts with real models | Paired loop | `ready`")],
   ];
   it.each(edits)("%s", (_name, path, edit) => {
     const { views } = generate(REPO);
@@ -42,7 +46,7 @@ describe("the command", () => {
     expect(main([], REPO, () => written.push("x"), (l) => lines.push(l))).toBe(0);
     expect(written).toEqual([]);
     expect(main(["--write"], REPO, (p, c) => written.push([p, c === REPO.read(p)]), (l) => lines.push(l))).toBe(0);
-    expect(written).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, README_PATH].map((path) => [path, true]));
+    expect(written).toEqual(VIEWS.map((path) => [path, true]));
     expect(lines).toEqual([]);
     const stale = overlay({ [FLOW_PATH]: "<svg/>" });
     expect(main([], stale, () => {}, (l) => lines.push(l))).toBe(1);
@@ -56,8 +60,9 @@ describe("the command", () => {
     expect(generate(brokenRepo).views.size).toBe(0);
   });
 
-  it("refuses to render without a README", () => {
-    expect(() => generate(overlay({ [README_PATH]: undefined }))).toThrow("README_BLOCK_MISSING");
+  it("refuses to render without a page it writes into", () => {
+    const path = PAGES["spec-change"];
+    expect(() => generate(overlay({ [path]: undefined }))).toThrow(`PAGE_BLOCK_MISSING: ${path} needs exactly one spec-change block`);
   });
 
   it("knows when it runs as the command", () => {
@@ -98,7 +103,7 @@ describe("the command", () => {
   it("runs as a command: writes every view of a copy whose views are stale", () => {
     const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
-    const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", README_PATH, ...SOURCES,
+    const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", ...SOURCES,
       ...SLICE.capabilities.flatMap((c) => [...(c.code ?? []), ...(c.tests ?? [])].map((e) => e.path)),
       ...readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs")).map((n) => `scripts/diagrams/${n}`)];
     try {
@@ -106,8 +111,9 @@ describe("the command", () => {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         copyFileSync(join(ROOT, path), join(dir, path));
       }
-      const readme = REPO.read(README_PATH);
-      writeFileSync(join(dir, README_PATH), `${readme.slice(0, readme.indexOf(BEGIN))}${BEGIN}${END}${readme.slice(readme.indexOf(END) + END.length)}`);
+      const emptied = (path) => Object.keys(PAGES).filter((name) => PAGES[name] === path)
+        .reduce((page, name) => page.replace(blockOf(name), beginOf(name) + endOf(name)), REPO.read(path));
+      for (const path of PAGE_PATHS) writeFileSync(join(dir, path), emptied(path));
       const script = join(dir, "scripts/diagrams/spec-diagrams.mjs");
       const run = (args) => {
         try {
@@ -117,11 +123,11 @@ describe("the command", () => {
           return { status: error.status, stderr: String(error.stderr) };
         }
       };
-      const views = [FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, README_PATH];
-      expect(run([])).toEqual({ status: 1, stderr: views.map((view) => `VIEW_STALE ${view}: run \`pnpm diagrams\`\n`).join("") });
+      for (const path of VIEWS.filter((each) => each.endsWith(".svg"))) expect(fileRepo(dir).read(path)).toBeUndefined();
+      expect(run([])).toEqual({ status: 1, stderr: VIEWS.map((view) => `VIEW_STALE ${view}: run \`pnpm diagrams\`\n`).join("") });
       expect(run(["--write"])).toEqual({ status: 0, stderr: "" });
       const copied = fileRepo(dir);
-      for (const path of views) expect(copied.read(path)).toBe(REPO.read(path));
+      for (const path of VIEWS) expect(copied.read(path)).toBe(REPO.read(path));
       expect(run([])).toEqual({ status: 0, stderr: "" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -170,7 +176,8 @@ describe("the command", () => {
     expect(code).toBe(2);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^LAYOUT_TEXT_OVERFLOW: stage-analyse/);
-    expect(run({ [README_PATH]: REPO.read(README_PATH).replace(LOOP_END, "") })).toEqual([2, ["README_BLOCK_MISSING: README.md needs exactly one spec-loop block"]]);
+    const page = PAGES["spec-loop"];
+    expect(run({ [page]: REPO.read(page).replace(endOf("spec-loop"), "") })).toEqual([2, [`PAGE_BLOCK_MISSING: ${page} needs exactly one spec-loop block`]]);
   });
 
   it("refuses, by name and with exit 2, a view in which a reader would see marks run into each other", async () => {

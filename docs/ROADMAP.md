@@ -115,7 +115,7 @@ request step. Whether architect-os took any of them up is not recorded in this r
 
 ## 5. The paired loop with architect-os
 
-Added on 2026-12-10, from the statuses the README and `docs/diagrams/spec-delivery-flow.svg`
+Added on 2026-12-10, from the statuses the README of that day and `docs/diagrams/spec-delivery-flow.svg`
 already gave as next for the paired loop. Each item is named here so the diagram can draw it
 as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file does not hold.
 
@@ -137,7 +137,7 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   (#437); the first live paired run pinned a bundle built from `main` at `013204a3`, and the later
   ones a commit too. Publishing a release is the owner's act (agents never tag or release:
   `docs/agent-guidance.md`).
-- **P-3** A live paired run with a gate and CI. The first live run (`clsx-aos-demo#1`,
+- **P-3** *(Played by the host; closed 2026-12-30.)* A live paired run with a gate and CI. The first live run (`clsx-aos-demo#1`,
   2026-12-06) declared `gate: "none"` and `ci: "none"`; a run against a target that declares a
   host gate and hosted CI is still to be played. On 20 and 21 December 2026 architect-os went
   further in GitHub Actions, on itself: its hosted jobs published the Define
@@ -145,8 +145,15 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   ([#373](https://github.com/cdeust/architect-os/pull/373)) of one intent, and both were merged.
   The Build that followed was refused by its review
   ([journal 397](https://github.com/cdeust/architect-os/blob/650bb763231934207a42689673bb3734f39c406b/docs/design/journal/397.md)),
-  so no built change has yet passed a declared gate and a hosted CI, then been merged. P-3 closes
-  with the first that does.
+  so no built change had yet passed a declared gate and a hosted CI, then been merged. On
+  30 December 2026 one did, with Claude: architect-os carried one of its own intents
+  ([#454](https://github.com/cdeust/architect-os/pull/454)) through its Spec
+  ([#455](https://github.com/cdeust/architect-os/pull/455)) and its Plan
+  ([#457](https://github.com/cdeust/architect-os/pull/457)) to a built change
+  ([#458](https://github.com/cdeust/architect-os/pull/458)), merged after `gate-linux` and
+  `gate-macos` passed on it. It is a small change, in architect-os itself: no such run has yet
+  been played with OpenAI, nor on a repository the owner does not own. Its row left
+  `docs/diagrams/spec-slice.json`, and the run stands under its `live_runs`.
 - **P-4** *(Delivered by the host; closed 2026-12-24.)* Host publishes a shared `intent.md`
   before design with explicit originator approval.
   Spec verifies `accepted_intent_v1` bytes and exports a private `intent.md` (`intent.revN.md`
