@@ -39934,10 +39934,12 @@ function* codeParts(content) {
 var codeRanges = (content) => Array.from(codeParts(content));
 
 // packages/core/dist/domain/data-model-statements.js
-var BLANK = String.raw`(?:\s|--(?:(?!\bCREATE\b)[^\n])*\n|\/\*(?:(?!\*\/|\bCREATE\b)[\s\S])*\*\/)`;
+var WORD_START = String.raw`(?:(?<![\p{L}\p{N}_$])|(?<=\\[nrt]))`;
+var CREATE = String.raw`${WORD_START}CREATE\b`;
+var BLANK = String.raw`(?:\s|--(?:(?!${CREATE})[^\n])*\n|\/\*(?:(?!\*\/|${CREATE})[\s\S])*\*\/)`;
 var sql = (words) => words.replaceAll(" ", `${BLANK}+`);
 var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
-var NO_CREATE = String.raw`(?!\bCREATE\b)`;
+var NO_CREATE = String.raw`(?!${CREATE})`;
 var QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
 var nameWith = (blank, next) => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
 var NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|[\p{L}\p{N}_$]+)`);
@@ -39950,11 +39952,10 @@ var INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPE
 var WORDS = String.raw`(?:${BLANK}|${NO_CREATE}[\p{L}\p{N}_$.]|${QUOTED})*`;
 var UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s*.)(?!\s)))`;
 var DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
-var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\p{L}\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
+var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\p{L}\n]*)(?<alone>)|)${CREATE}(?=(?<rest>${DECLARATION}))`, "gimu");
 var NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
 var MARK_RE = /--[^\n]*|\/\*|'[^'\n]*'|"[^"\n]*"|;/g;
-var HIDDEN = String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"`;
-var HIDDEN_RE = new RegExp(HIDDEN, "g");
+var HIDDEN_RE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"/g;
 function statementEnds(content) {
   const closed = content.slice(0, content.lastIndexOf("*/") + 2);
   return (from) => {
@@ -40022,11 +40023,13 @@ function schemaDeclarations(content) {
   });
 }
 var statementWords = (text4) => text4.replace(HIDDEN_RE, " ");
-var REFERENCE = String.raw`(?<![\p{L}\p{N}_$])REFERENCES\s+(${PLAIN_NAME})`;
-var KEY = String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)`;
-var DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
-var HELD_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)`, "giu");
-var OTHER_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
+var NO_TABLE = String.raw`(?:the|this|that|these|those|its|their|each|every|any|all|an|no|and|or|to|from|in|on|of|for|with|by|is|are|clauses?|constraints?)\b|\$|["\x60][^\p{L}\p{N}_]`;
+var KEY_COLUMNS = String.raw`\s*\(\s*${NAME_PART}(?:\s*,\s*${NAME_PART})*\s*\)`;
+var KEY_NAME = String.raw`${NAME_PART}(?:\.${NAME_PART})*`;
+var KEY = String.raw`${WORD_START}(?<word>REFERENCES)\s+(?=(?<columns>${KEY_NAME}${KEY_COLUMNS})|(?!${NO_TABLE}))(?<table>${KEY_NAME})`;
+var LINE_COMMENT = String.raw`(?:--|(?<![:*])\/\/)(?:(?!\\n)[^\n'"\x60|])*`;
+var BLOCK_COMMENT = String.raw`(?<![^\s(),;])\/\*(?:(?!\*\/|\/\*|\n[^\S\n]*\n)[\s\S])*\*\/`;
+var KEY_RE = new RegExp(`${KEY}|${LINE_COMMENT}|${BLOCK_COMMENT}`, "giu");
 var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 function* alterations(content) {
   const endOf = statementEnds(content);
@@ -40037,20 +40040,21 @@ function* alterations(content) {
     ALTERATION_RE.lastIndex = end;
   }
 }
-function foreignKeyTables(content) {
-  const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table");
-  const inTable = within(tables.map(({ start, text: text4 }) => ({ start, end: start + text4.length })));
-  const altered = within([...alterations(content)]);
-  const inCode = within(codeRanges(content));
-  const declared2 = tables.flatMap(({ text: text4 }) => {
-    const keys = new Map([DECLARED_KEY_RE, HELD_KEY_RE].flatMap((pattern) => Array.from(text4.matchAll(pattern), ({ 1: written, index: index2 }) => [index2, written])));
-    return Array.from(keys.values());
-  });
-  const others = Array.from(content.matchAll(OTHER_KEY_RE)).filter(({ index: index2 }) => !inTable(index2) && [altered(index2), inCode(index2)].includes(true)).map(([, written]) => written);
-  return [...declared2, ...others].filter((written) => written !== void 0).map((written) => {
-    const parts = nameParts(written);
-    return { name: parts.join("."), ownName: parts.at(-1) };
-  });
+function* foreignKeyTables(content) {
+  const holders = [
+    schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ start, text: text4 }) => ({ start, end: start + text4.length })),
+    [...alterations(content)],
+    codeRanges(content)
+  ].map(within);
+  for (const { index: index2, groups } of content.matchAll(KEY_RE)) {
+    const { word, columns, table: table2 } = groups;
+    if (table2 === void 0)
+      continue;
+    if (word !== "REFERENCES" && columns === void 0 && !holders.some((holds) => holds(index2)))
+      continue;
+    const parts = nameParts(table2);
+    yield { name: parts.join("."), parts };
+  }
 }
 
 // packages/core/dist/domain/security-terms.js
@@ -54011,7 +54015,7 @@ function checkFKReferencesExist(content, sectionType) {
   const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
   if (tables.size === 0)
     return [];
-  return foreignKeyTables(content).filter(({ ownName }) => !tables.has(ownName.toLowerCase())).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
+  return Array.from(foreignKeyTables(content)).filter(({ parts }) => !parts.some((part) => tables.has(part.toLowerCase()))).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
 }
 
 // packages/validation/dist/hard-output-rules/rules/architecture-rules.js
