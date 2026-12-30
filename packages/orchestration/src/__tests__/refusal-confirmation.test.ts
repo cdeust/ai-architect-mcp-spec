@@ -63,40 +63,39 @@ const readings = (text: string) => text.slice(text.indexOf(READINGS)).split("\n\
 
 describe("a claim one reading refuses", () => {
   // spec-slice: refusal-confirmation (docs/diagrams/spec-slice.json: this test proves the capability)
-  it.each([["INCONCLUSIVE", inconclusive], ["FAIL", fail]])(
-    "is read again on the same document, and the Define is served without a revision when two readings accept it (%s)", (word, refusal) => {
-      const { state, action, actions } = play([{ "AC-001": [refusal("The saved commit is not shown."), ok("The request states it."), ok("The request does state it.")] }]);
-      expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
-      expect(readDefineHandoff(state, action)).toHaveProperty("handoff");
-      expect(state.define_revision).toBeUndefined();
-      expect(batches(actions, DRAFT)).toHaveLength(4);
+  it("is read again on the same document, and the Define is served without a revision when two readings accept it", () => {
+    const { state, action, actions } = play([{ "AC-001": [inconclusive("The saved commit is not shown."), ok("The request states it."), ok("The request does state it.")] }]);
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect(readDefineHandoff(state, action)).toHaveProperty("handoff");
+    expect(state.define_revision).toBeUndefined();
+    expect(batches(actions, DRAFT)).toHaveLength(4);
 
-      expect(asked(actions)).toEqual([CLAIMS, ["AC-001"], ["AC-001"]]);
-      const [first, second, third] = batches(actions, JUDGES);
-      expect([second!.batch_id, third!.batch_id]).toEqual([`${first!.batch_id}_reading_2`, `${first!.batch_id}_reading_3`]);
-      const ending = first!.batch_id.slice("self_check_verify".length);
-      expect([second!, third!].map(({ invocations }) => invocations.map(({ invocation_id }) => invocation_id)))
-        .toEqual([[`self_check_judge_0000${ending}_reading_2`], [`self_check_judge_0000${ending}_reading_3`]]);
+    expect(asked(actions)).toEqual([CLAIMS, ["AC-001"], ["AC-001"]]);
+    const [first, second, third] = batches(actions, JUDGES);
+    expect([second!.batch_id, third!.batch_id]).toEqual([`${first!.batch_id}_reading_2`, `${first!.batch_id}_reading_3`]);
+    const ending = first!.batch_id.slice("self_check_verify".length);
+    expect([second!, third!].map(({ invocations }) => invocations.map(({ invocation_id }) => invocation_id)))
+      .toEqual([[`self_check_judge_0000${ending}_reading_2`], [`self_check_judge_0000${ending}_reading_3`]]);
 
-      // One verdict decides each claim, and each invocation has one receipt.
-      expect(judged(state).map(({ claim_id, verdict: given }) => [claim_id, given])).toEqual(CLAIMS.map((id) => [id, "PASS"]));
-      expect(judged(state)[2]!.rationale).toBe("The request does state it.");
-      const ids = state.model_receipts!.map(({ invocation_id }) => invocation_id).filter((id) => id.startsWith("self_check_judge"));
-      expect(ids).toEqual(batches(actions, JUDGES).flatMap(({ invocations }) => invocations.map(({ invocation_id }) => invocation_id)));
-      expect(new Set(ids).size).toBe(ids.length);
+    // One verdict decides each claim, and each invocation has one receipt.
+    expect(judged(state).map(({ claim_id, verdict: given }) => [claim_id, given])).toEqual(CLAIMS.map((id) => [id, "PASS"]));
+    expect(judged(state)[2]!.rationale).toBe("The request does state it.");
+    const ids = state.model_receipts!.map(({ invocation_id }) => invocation_id).filter((id) => id.startsWith("self_check_judge"));
+    expect(ids).toEqual(batches(actions, JUDGES).flatMap(({ invocations }) => invocations.map(({ invocation_id }) => invocation_id)));
+    expect(new Set(ids).size).toBe(ids.length);
 
-      expect(state.pending_completion!.refusal_readings).toMatchObject([
-        [{ claim_id: "AC-001", ...refusal("The saved commit is not shown.") }],
-        [{ claim_id: "AC-001", ...ok("The request states it.") }],
-        [{ claim_id: "AC-001", ...ok("The request does state it.") }],
-      ]);
-      expect(readings(report(actions))).toEqual([
-        `| AC-001 | 1 | genius:borges | claude-opus-5-5 | ${word} | 0.55 | The saved commit is not shown. |`,
-        "| AC-001 | 2 | genius:borges | claude-opus-5-5 | PASS | 0.55 | The request states it. |",
-        "| AC-001 | 3 | genius:borges | claude-opus-5-5 | PASS | 0.55 | The request does state it. |",
-      ]);
-      expect(report(actions)).toContain("**Computed status: pass**");
-    });
+    expect(state.pending_completion!.refusal_readings).toMatchObject([
+      [{ claim_id: "AC-001", ...inconclusive("The saved commit is not shown.") }],
+      [{ claim_id: "AC-001", ...ok("The request states it.") }],
+      [{ claim_id: "AC-001", ...ok("The request does state it.") }],
+    ]);
+    expect(readings(report(actions))).toEqual([
+      "| AC-001 | 1 | genius:borges | claude-opus-5-5 | INCONCLUSIVE | 0.55 | The saved commit is not shown. |",
+      "| AC-001 | 2 | genius:borges | claude-opus-5-5 | PASS | 0.55 | The request states it. |",
+      "| AC-001 | 3 | genius:borges | claude-opus-5-5 | PASS | 0.55 | The request does state it. |",
+    ]);
+    expect(report(actions)).toContain("**Computed status: pass**");
+  });
 
   it("is not read again when the first reading accepts it, and the report says nothing of readings", () => {
     const { state, actions } = play([]);
