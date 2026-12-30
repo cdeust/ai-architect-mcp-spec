@@ -21,9 +21,12 @@ describe("schemaDeclarations", () => {
   });
 
   it.each([
-    "CREATE TABLE a (n text DEFAULT 'CREATE TYPE x AS (y int);', m int);", "CREATE TABLE a (n int /* CREATE TYPE x AS (y int); */, m int);", "CREATE TABLE a (n int -- CREATE TYPE x AS (y int); CREATE TYPE z AS (y int);\n, m int);",
-  ])("leaves in %j the one its comment or its string holds", (statement) => {
-    expect(read(`${statement}\nCREATE TABLE b (id int);`).map(([, name, , text]) => [name, text])).toEqual([["a", statement], ["b", "CREATE TABLE b (id int);"]]);
+    ["op.execute(\"CREATE TABLE a (id int)\")\nop.execute(\"CREATE TABLE b (id int)\")\nop.execute(\"\"\"CREATE TABLE c (id int)\"\"\")", ["a", "b", "c"]],
+    ["db.query('CREATE TABLE a (id int)')\ndb.query('CREATE TABLE b (id int)')\n", ["a", "b"]],
+    ["The team's `CREATE TABLE a (id int)` and the user's `CREATE TABLE b (id int)`.", ["a", "b"]],
+    ["CREATE TABLE a (n int /* CREATE TABLE b (id int); */, m text DEFAULT 'CREATE TABLE c (id int)');", ["a", "b", "c"]],
+  ])("reads in %j the ones that strings and comments hold", (content, names) => {
+    expect(read(content).map(([, name]) => name)).toEqual(names);
   });
 
   it("ends the last declaration at its semicolon, whatever comments and strings it holds", () => {

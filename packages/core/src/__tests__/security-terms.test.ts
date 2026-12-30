@@ -6,8 +6,8 @@ const ids = (content: string) => securityMentions(content).map(({ id }) => id);
 describe("a security term is its letters, unless an ordinary word of its list holds them", () => {
   it.each([
     "The two chains share one cause.", "Shared and sharing code shall keep its shape.", "SHARED STATE", "a shallow handshake",
-    "Aesthetics are out of scope.", "The Caesar cipher is a toy.", "Possession of the obsession is a supersession.", "The secretary keeps a secret.",
-    "ShapeOfToday", "a sharedHandle", "shared_state", "SHARED_STATE", "SHAREDState", "shard2", "reportOfShare", "HandShake", "It marshals the shaders.",
+    "Aesthetics are out of scope.", "The Caesar cipher is a toy.", "Possession of the obsession is a supersession.", "The secretary keeps a secret.", "a rePossession",
+    "ShapeOfToday", "a sharedHandle", "shared_state", "SHARED_STATE", "SHAREDState", "shard2", "reportOfShare", "HANDSHAKE", "Handshake", "It marshals the shaders.",
     "Its coauthors betoken a maestro smoking hashish.",
   ])("reads no term in %j", (content) => {
     expect(ids(content)).toEqual([]);
@@ -19,20 +19,20 @@ describe("a security term is its letters, unless an ordinary word of its list ho
     ["ENCRYPTION", ["encryption", "encryptions", "reencryption", "encryptionKey"]],
     ["SECRETS", ["secrets", "Secrets", "SECRETS_DIR", "secretsmanager:GetSecretValue", "SecretsManager"]],
     ["PII", ["PII", "pii", "PIIs", "piis", "no_pii_in_logs", "PIIField", "piiano", "PI\u0130"]],
-    ["OAUTH", ["OAuth", "OAuth2", "OAuth 2.0", "oauth", "OAUTH", "OAuthClient", "XOAUTH2", "oAuth", "claudeaioauth"]],
+    ["OAUTH", ["OAuth", "OAuth2", "OAuth 2.0", "oauth", "OAUTH", "OAuthClient", "XOAUTH2", "oAuth", "claudeaioauth", "coAuthor", "COAuthor"]],
     ["JWT", ["JWT", "JWTs", "jwt", "jwts", "JWTSigner", "verifyJwt"]],
     ["TLS", ["TLS", "TLS1.3", "TLSv1.3", "tlsv1.2", "mTLS", "mtls", "mtlsv1.2", "DTLS", "dtlsv1.2", "DTLSv1.2", "TLSConfig", "crypto_tls12", "STARTTLS", "tlsterminate"]],
     ["AES", ["AES", "AES-256-GCM", "AES256", "aes", "AESKey", "AESGCM", "AESCCM", "AESSIV", "éaes", "RSAES"]],
-    ["SHA", ["SHA", "SHA-256", "SHA256", "SHAs", "shas", "sha-1", "content_sha256", "contentSha256", "HMAC-SHA256", "HMACSHA256", "HmacSHA256", "shasum", "sha1sum", "RSASHA256", "filesha", "SHAKE256", "shareSHA", "sharesha", "sharepoint", "sharedsecret", "filesharing"]],
+    ["SHA", ["SHA", "SHA-256", "SHA256", "SHAs", "shas", "sha-1", "content_sha256", "contentSha256", "HMAC-SHA256", "HMACSHA256", "HmacSHA256", "shasum", "sha1sum", "RSASHA256", "filesha", "SHAKE256", "shareSHA", "sharesha", "sharepoint", "sharedsecret", "filesharing", "shaRing", "HandShake"]],
     ["HASH", [
       "hash", "hashes", "hashed", "hashing", "hasher", "hashers", "hashé", "hashées", "HASHED", "hashlib", "userhash", "minhash", "hashtag", "HASH\u0130SH",
       "rehash", "rehashes", "rehashing", "rehashed", "unhashed", "createHash", "content-hash", "partition_hash",
     ]],
     ["TOKEN", [
       "token", "tokens", "Tokens", "TOKENS", "tokenize", "tokenized", "tokenises", "tokenizing", "tokenizer", "tokenizers", "tokenization", "Tokenization", "detokenization", "Detokenized",
-      "access_token", "accessToken", "tokenService", "authtoken", "authtokens", "idtoken", "idtokens", "XMLToken", "csrftoken", "accesstoken", "to\u212aen", "tokenomics",
+      "access_token", "accessToken", "tokenService", "authtoken", "authtokens", "idtoken", "idtokens", "XMLToken", "csrftoken", "accesstoken", "beToken", "BeToken", "to\u212aen", "tokenomics",
     ]],
-    ["SESSION", ["session", "sessions", "sessionless", "session_id", "sessionStore", "SESSIONID", "JSESSIONID", "sessionid", "Sessionid", "jsessionid", "sessiontimeout", "sessionné"]],
+    ["SESSION", ["session", "sessions", "sessionless", "session_id", "sessionStore", "SESSIONID", "JSESSIONID", "sessionid", "Sessionid", "jsessionid", "sessiontimeout", "sessionné", "interSession", "superSession"]],
   ])("reads each form of %s", (keyword, forms) => {
     for (const form of forms) {
       const content = `The service keeps ${form}, as before.`;

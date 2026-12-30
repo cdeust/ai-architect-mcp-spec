@@ -59,7 +59,7 @@ describe("dataModelStatements", () => {
   });
 
   it("reads a statement that only names its type at the start of a line or after another statement, and not after a word", () => {
-    expect(names("SELECT 1; CREATE TYPE status;\n  CREATE TYPE kind;\nNo CREATE TYPE there;").map(([, name]) => name)).toEqual(["status", "kind"]);
+    expect(names("SELECT 1; CREATE TYPE status;\n  CREATE TYPE kind;\n- CREATE TYPE item;\n2. CREATE TYPE step;\n| CREATE TYPE cell; |\nNo CREATE TYPE there;").map(([, name]) => name)).toEqual(["status", "kind", "item", "step", "cell"]);
   });
 
   it("reads the declaration that follows a sentence about declarations, before the same semicolon", () => {

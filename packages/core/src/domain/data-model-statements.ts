@@ -7,8 +7,8 @@
  * a word, a comma or a quote, in a string of a program, in a comment. One
  * thing sets them aside: they stand in prose, outside fenced blocks and code
  * marks (code-ranges.ts), and nothing after the name starts what a statement
- * declares (START), nor is the whole a statement that starts its line or
- * follows another (`CREATE TYPE status;`). So "no CREATE TABLE and no
+ * declares (START), nor is the whole a statement before which its line, or
+ * what follows another statement, has no word (`- CREATE TYPE status;`). So "no CREATE TABLE and no
  * migration" declares no table named `and`, whose claim a judge had to
  * refuse, and "the migration runs CREATE TABLE users (id int);" declares
  * `users`.
@@ -58,7 +58,7 @@ const UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s
 
 const DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 /** `CREATE`, whether it starts a statement (`alone`), then its declaration as a lookahead, so that each `CREATE` of the text is tried whatever the one before it read. */
-const DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\S\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
+const DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\p{L}\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
 const NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
 
 /** What may end a statement, or hide the semicolon that would: a comment, by the mark that opens it, a string or a quoted name. */
@@ -187,25 +187,20 @@ export interface SchemaDeclaration {
  * Every declaration of `content`, in order, with or without a semicolon: a
  * drafter who leaves the last one out has declared the table all the same. A
  * claim is made of a whole statement only (dataModelStatements). One that a
- * comment or a string of another holds is part of that other.
+ * string or a comment of another holds counts too: the strings of a program
+ * hold declarations, and a declaration without a semicolon cannot tell them
+ * from its own.
  */
 export function schemaDeclarations(content: string): SchemaDeclaration[] {
   const all = Array.from(headers(content));
   const nextMark = markReader(content);
-  const declarations: SchemaDeclaration[] = [];
-  for (let at = 0; at < all.length;) {
-    const { kind, parts, start, headerEnd } = all[at]!;
+  return all.map(({ kind, parts, start, headerEnd }, at) => {
+    const next = all[at + 1]?.start ?? content.length;
     let mark = nextMark(headerEnd);
-    at += 1;
-    while (mark !== undefined && !mark.ends && mark.start < (all[at]?.start ?? content.length)) {
-      while (at < all.length && all[at]!.start < mark.end) at += 1;
-      mark = nextMark(mark.end);
-    }
-    const next = all[at]?.start ?? content.length;
+    while (mark !== undefined && !mark.ends && mark.end < next) mark = nextMark(mark.end);
     const end = mark?.ends ? Math.min(mark.end, next) : next;
-    declarations.push({ kind, name: parts.join("."), ownName: parts.at(-1)!, start, headerEnd, text: content.slice(start, end) });
-  }
-  return declarations;
+    return { kind, name: parts.join("."), ownName: parts.at(-1)!, start, headerEnd, text: content.slice(start, end) };
+  });
 }
 
 /** `text` with a blank for each comment, string and quoted name: the words of the statement alone. */

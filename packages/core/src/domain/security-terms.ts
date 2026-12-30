@@ -5,9 +5,10 @@
  * A term is read wherever its letters stand, in any case and inside any word:
  * "STARTTLS", "AESGCM", "content_sha256" and "userhash" each name one. One
  * thing sets letters aside: the whole word that holds them is an ordinary word
- * listed below for that term. So "share" names no SHA: architect-os run
- * 52637433064 judged a claim about SHA in a paragraph that held none, refused
- * it, and spent a revision on it.
+ * listed below for that term, in lower case, with an initial capital or in
+ * capitals. So "share" names no SHA: architect-os run 52637433064 judged a
+ * claim about SHA in a paragraph that held none, refused it, and spent a
+ * revision on it.
  *
  * The list says what is NOT read, never what is: a word missing from it costs
  * one judgement too many, where a form missing from a list of what is read
@@ -26,8 +27,11 @@ const EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu}
 const OTHER_CAPITALS: Readonly<Record<string, string>> = { k: "\u212a", i: "\u0130" };
 
 /** `letters` in any case, spelled out: with the flag `i`, an edge could not tell a capital from another letter. */
-const anyCase = (letters: string, others: Readonly<Record<string, string>> = {}): string =>
-  Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${others[letter] ?? ""}]`).join("");
+const anyCase = (letters: string): string =>
+  Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${OTHER_CAPITALS[letter] ?? ""}]`).join("");
+
+/** An ordinary word as a text writes it. Any other capital starts a word of an identifier: "beToken" is no "betoken". */
+const writings = (word: string): string[] => [word, word[0]!.toUpperCase() + word.slice(1), word.toUpperCase()];
 
 /**
  * The mentions of a term: its letters, unless one of `ordinary` holds them
@@ -36,11 +40,14 @@ const anyCase = (letters: string, others: Readonly<Record<string, string>> = {})
  */
 function term(keyword: string, ordinary = "") {
   const letters = keyword.toLowerCase();
-  const holders = ordinary.split(/\s+/).filter(Boolean).map((word) => {
+  /** What follows each start of an ordinary word, from the letters of the term on: the words of one start share its edges, which cost the most to compile. */
+  const endings = new Map<string, string[]>();
+  for (const word of ordinary.split(/\s+/).filter(Boolean)) {
     const at = word.indexOf(letters);
-    return `(?<=${EDGE}${anyCase(word.slice(0, at))})${anyCase(word.slice(at))}${EDGE}`;
-  });
-  const written = anyCase(letters, OTHER_CAPITALS);
+    for (const written of writings(word)) endings.set(written.slice(0, at), [...(endings.get(written.slice(0, at)) ?? []), written.slice(at)]);
+  }
+  const holders = Array.from(endings, ([before, after]) => `(?<=${EDGE}${before})(?:${after.join("|")})${EDGE}`);
+  const written = anyCase(letters);
   return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
 }
 
@@ -50,7 +57,7 @@ function term(keyword: string, ordinary = "") {
  *
  * source: Webster's Second International, the `web2` list of BSD and macOS
  * (/usr/share/dict/words): the current words among those that hold the
- * letters, with their plurals, `-ed` and `-ing` forms. The 759 Markdown
+ * letters, with their plurals, comparatives, `-ed` and `-ing` forms. The 759 Markdown
  * documents of this repository, of architect-os and of its replayed Defines
  * (2026-12-30) hold 22 of them, all for SHA, and gave the one word that
  * is not in web2, `unshare`. A term without a list has no current word in

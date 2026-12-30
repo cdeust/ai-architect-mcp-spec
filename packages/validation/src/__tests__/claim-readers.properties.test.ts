@@ -14,6 +14,7 @@
 import { dataModelStatements, securityMentions } from "@prd-gen/core";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { checkFKReferencesExist, checkNoOrphanDDL } from "../hard-output-rules/rules/database-rules.js";
 
 const RUNS = { numRuns: 1_000 };
 
@@ -43,10 +44,12 @@ describe("the security terms", () => {
   /** A term as a program or a sentence runs it together with others: "STARTTLS", "userhash", "hashlib", "content_sha256". */
   const glue = fc.constantFrom("", "", "START", "user", "csrf", "RSA", "x", "X", "é", "_", "256", "GCM", "lib", "ed", "s", "\u0130", "\u212a");
   const named = fc.tuple(glue, fc.constantFrom(...FORMER_TERMS).chain((term) => fc.oneof(fc.constant(term), anyCase(term))), glue).map((parts) => parts.join(""));
+  /** The letters of an ordinary word with a capital inside: the name of another thing. */
+  const compound = fc.constantFrom("beToken", "BeToken", "coAuthor", "interSession", "superSession", "obSession", "shaRing", "shaRed", "handShake", "marShal", "hashIsh");
   const between = fc.constantFrom(" ", " ", "_", "-", ".", "2", "\n\n", ", ", " `", "` ", "'s ");
 
   it("finds each term the former reader finds, but in an ordinary word", async () => {
-    const parts = fc.array(fc.tuple(fc.oneof(ordinary.map(piece(true)), named.map(piece(false)), fc.lorem({ maxCount: 2 }).map(piece(false))), between.map(piece(false))));
+    const parts = fc.array(fc.tuple(fc.oneof(ordinary.map(piece(true)), named.map(piece(false)), compound.map(piece(false)), fc.lorem({ maxCount: 2 }).map(piece(false))), between.map(piece(false))));
     await fc.assert(fc.property(parts, (drawn) => {
       const pieces = drawn.flat();
       expect(terms(whole(pieces))).toEqual(formerTerms(unexplained(pieces)));
@@ -122,6 +125,46 @@ describe("the schema declarations", () => {
   it("finds none in sentences about declarations", async () => {
     await fc.assert(fc.property(fc.array(fc.tuple(mention, fc.constantFrom(". ", "; ", ".\n\n", ", ", "\n"))), (sentences) => {
       expect(Array.from(dataModelStatements(sentences.flat().join("")))).toEqual([]);
+    }), RUNS);
+  });
+});
+
+describe("the rules on a schema", () => {
+  /** How a document holds a statement: in SQL, in a string of a program, in a sentence. */
+  const wrap = fc.constantFrom<readonly [string, string]>(
+    ["", ";"], ["", ""], ["op.execute(\"", "\")"], ["op.execute(\"\"\"", "\"\"\")"], ["await db.query('", "')"], ["db.query(`", "`);"], ["EXECUTE '", "';"],
+    ["The team's `", "` stays."], ["The user's table: ", "."],
+  );
+  const options = fc.constantFrom("", ", n text", ", n int -- the user's\n", ", \"m\" int", ", n int /* one; two */");
+  const TABLES = ["users", "teams", "members", "Orders", "s.items"];
+  const column = fc.oneof(options, fc.constantFrom(...TABLES).map((table) => `, k int REFERENCES ${table} (id)`), fc.constant(", k status"));
+  const columns = fc.array(column, { maxLength: 4 }).map((drawn) => drawn.join(""));
+  /** Every table once, in any order, and a type that a column names; each holds keys to the others. */
+  const schema = fc.tuple(
+    fc.shuffledSubarray(TABLES, { minLength: TABLES.length }), fc.array(fc.tuple(wrap, columns), { minLength: TABLES.length, maxLength: TABLES.length }), wrap,
+  ).map(([tables, parts, type]) => [
+    `${type[0]}CREATE TYPE status AS (a int)${type[1]}`,
+    ...tables.map((table, at) => {
+      const [[before, after], drawn] = parts[at]!;
+      return `${before}CREATE TABLE ${table} (id int${drawn})${after}`;
+    }),
+  ]);
+  const layout = fc.constantFrom<readonly [string, string, string]>(["", "\n", ""], ["```sql\n", "\n", "\n```"], ["```python\n", "\n", "\n```"], ["", " ", ""], ["- ", "\n- ", ""]);
+  const laidOut = (statements: readonly string[], [before, between, after]: readonly [string, string, string]) => before + statements.join(between) + after;
+
+  it("refuse no key to a table that the document declares, whatever holds the statements", async () => {
+    await fc.assert(fc.property(schema, layout, (statements, how) => {
+      const content = laidOut(statements, how);
+      expect(checkFKReferencesExist(content, "data_model"), content).toEqual([]);
+    }), RUNS);
+  });
+
+  it("refuse a key to a table that no statement declares, and a type that nothing names", async () => {
+    await fc.assert(fc.property(schema, layout, fc.nat(TABLES.length), wrap, (statements, how, at, [before, after]) => {
+      const lost = [`${before}CREATE TABLE lost (id int REFERENCES nowhere (id))${after}`, `${before}CREATE TYPE alone AS (a int)${after}`];
+      const content = laidOut([...statements.slice(0, at), ...lost, ...statements.slice(at)], how);
+      expect(checkFKReferencesExist(content, "data_model").map(({ offendingContent }) => offendingContent), content).toEqual(["REFERENCES nowhere"]);
+      expect(checkNoOrphanDDL(content, "data_model").map(({ offendingContent }) => offendingContent), content).toContain("CREATE TYPE/ENUM alone");
     }), RUNS);
   });
 });
