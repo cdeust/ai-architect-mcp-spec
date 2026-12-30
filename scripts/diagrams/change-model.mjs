@@ -88,6 +88,7 @@ function checkLast({ last: { workflow, job, apart }, jobs: drawn }, repo, errors
 }
 
 function checkStep(step, repo, errors) {
+  if (!step.short) errors.push({ code: "CHANGE_STEP_WITHOUT_SHORT", where: step.title });
   if (!Object.hasOwn(CHANGE_ACTORS, step.by)) errors.push({ code: "CHANGE_BAD_ACTOR", where: `${step.title}: ${step.by}` });
   if (!step.code?.length) errors.push({ code: "CHANGE_STEP_WITHOUT_CODE", where: step.title });
   for (const entry of step.code ?? []) checkCode(entry, repo, errors);

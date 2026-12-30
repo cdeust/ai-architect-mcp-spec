@@ -4,9 +4,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, HERO_VIEW_PATH, RUN_PATH, generate, staleViews } from "./spec-diagrams.mjs";
 import { entryPractices, validateSlice, vitestProjects } from "./slice-model.mjs";
-import { REPO, SLICE, at, cap, codes, copy, overlay } from "./test-support.mjs";
+import { PAGE_PATHS, REPO, SLICE, at, cap, codes, copy, overlay } from "./test-support.mjs";
 
 // Figure 3 of the playbook (p. 9, "The play dependency graph"), read from the PDF
 // whose SHA-256 the slice records, and cross-checked against each play's
@@ -31,7 +31,7 @@ describe("the committed slice", () => {
   it("holds, and every view equals what it gives", () => {
     const { errors, views } = generate(REPO);
     expect(errors).toEqual([]);
-    expect([...views.keys()]).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, README_PATH]);
+    expect([...views.keys()]).toEqual([HERO_VIEW_PATH, FLOW_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH, ...PAGE_PATHS]);
     expect(staleViews(REPO, views)).toEqual([]);
   });
 

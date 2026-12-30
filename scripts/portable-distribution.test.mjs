@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -118,8 +119,8 @@ test("portable identity accepts pre-release and real post-release checksums", ()
   assert.throws(() => assertOptionalReleasedChecksum("0".repeat(64)));
 });
 
-// Issue #126: manifest.json declared win32 while the README said nothing about
-// what CI proves per platform. The README table is now the claim; this test
+// Issue #126: manifest.json declared win32 while no document said what CI
+// proves per platform. The table of docs/install.md is now the claim; this test
 // ties it to both pipeline workflows so it cannot drift from the evidence.
 const RUNNER_FOR_PLATFORM = {
   linux: "ubuntu-latest",
@@ -161,48 +162,53 @@ const jobRunners = (workflow, job) => {
   return [runsOn[1]];
 };
 
-/** Rows of the README table: runner and the job names it lists (notes in parentheses dropped). */
-const readmePlatformRows = (readme) => {
-  const section = /#### Supported platforms\n([\s\S]*?)\n#### /.exec(readme);
-  assert.ok(section, "README: missing the Supported platforms section");
-  return [...section[1].matchAll(/^\| (\w+) \| `([^`]+)` \| (.+) \|$/gm)].map(
+const INSTALL = "docs/install.md";
+/** The section of docs/install.md on the supported platforms. */
+const platformSection = () => {
+  const section = /### Supported platforms\n([\s\S]*?)\n### /.exec(text(INSTALL));
+  assert.ok(section, `${INSTALL}: missing the Supported platforms section`);
+  return section[1];
+};
+
+/** Rows of its table: runner and the job names it lists (notes in parentheses dropped). */
+const platformRows = (section) => {
+  return [...section.matchAll(/^\| (\w+) \| `([^`]+)` \| (.+) \|$/gm)].map(
     ([, label, runner, jobs]) => {
-      assert.equal(runner, RUNNER_FOR_LABEL[label], `README row ${label} names runner ${runner}`);
+      assert.equal(runner, RUNNER_FOR_LABEL[label], `${INSTALL} row ${label} names runner ${runner}`);
       const names = jobs.replace(/\s*\([^)]*\)/g, "").split(",").map((job) => job.trim());
       return { runner, jobs: names };
     },
   );
 };
 
-test("README supported-platforms table matches the CI matrix of both pipelines", () => {
-  const rows = readmePlatformRows(text("README.md"));
-  const readmeRunners = rows.map((row) => row.runner);
+test("the supported-platforms table matches the CI matrix of both pipelines", () => {
+  const rows = platformRows(platformSection());
+  const claimedRunners = rows.map((row) => row.runner);
   for (const platform of json("manifest.json").compatibility.platforms) {
     const runner = RUNNER_FOR_PLATFORM[platform];
     assert.ok(runner, `manifest declares ${platform}, which has no known CI runner`);
-    assert.ok(readmeRunners.includes(runner), `manifest declares ${platform}; README has no ${runner} row`);
+    assert.ok(claimedRunners.includes(runner), `manifest declares ${platform}; ${INSTALL} has no ${runner} row`);
   }
   for (const path of PIPELINES) {
     const workflow = text(path);
     for (const job of TEST_JOBS) {
       const actual = jobRunners(workflow, job);
       const claimed = rows.filter((row) => row.jobs.includes(job)).map((row) => row.runner).sort();
-      assert.deepEqual(claimed, actual, `${path}: README runners for ${job}`);
+      assert.deepEqual(claimed, actual, `${path}: ${INSTALL} runners for ${job}`);
     }
     for (const { jobs } of rows) {
-      for (const job of jobs) assert.ok(TEST_JOBS.includes(job), `README lists unknown job ${job}`);
+      for (const job of jobs) assert.ok(TEST_JOBS.includes(job), `${INSTALL} lists unknown job ${job}`);
     }
   }
 });
 
 // The unit and e2e jobs run on Linux only (the workflow files are shared by
-// every repository). The README says the same steps run on macOS and Windows
+// every repository). docs/install.md says the same steps run on macOS and Windows
 // inside the environment command: that sentence is true only while ci.json
 // holds them, after the launch check and outside the Linux leg.
-test("README claims about the environment command match ci.json", () => {
+test("what the install page says of the environment command matches ci.json", () => {
   const environment = json("ci.json").environment;
-  const readme = text("README.md");
-  const section = /#### Supported platforms\n([\s\S]*?)\n#### /.exec(readme)[1];
+  const section = platformSection();
   const claimed = [...section.matchAll(/`(pnpm [^`]+|scripts\/release\/smoke-mcpb\.sh)`/g)].map((m) => m[1]);
   assert.deepEqual(claimed, [
     "pnpm install --frozen-lockfile",
@@ -216,7 +222,7 @@ test("README claims about the environment command match ci.json", () => {
   let position = 0;
   for (const step of claimed) {
     const found = offLinux.indexOf(step, position);
-    assert.notEqual(found, -1, `README names ${step}; the environment command does not run it in that order`);
+    assert.notEqual(found, -1, `${INSTALL} names ${step}; the environment command does not run it in that order`);
     position = found + step.length;
   }
   assert.match(offLinux, /pnpm run test:portable && pnpm run test:portable:runtime/);
@@ -239,17 +245,36 @@ test("the .mcpb descriptions name every component its smoke test expects to be m
   assert.ok(declared, "smoke-mcpb.sh declares no default EXPECTED_DEGRADED");
   const components = declared[1].split(" ").filter(Boolean);
   assert.deepEqual(components.sort(), ["evidenceDbHealthy", "skillAvailable"]);
-  // The README section alone (review of #238): the word "degraded" is also
+  // The section of the page alone (review of #238): the word "degraded" is also
   // in the requirements, so the whole file could not fail the last assertion.
-  const section = /#### What the `\.mcpb` carries\n([\s\S]*?)\n#{2,4} /.exec(text("README.md"));
-  assert.ok(section, "README: missing the section on what the .mcpb carries");
+  const section = /### What the `\.mcpb` carries\n([\s\S]*?)\n#{2,4} /.exec(text(INSTALL));
+  assert.ok(section, `${INSTALL}: missing the section on what the .mcpb carries`);
   for (const [name, description] of [
     ["manifest.json long_description", json("manifest.json").long_description],
-    ["README.md, What the .mcpb carries", section[1]],
+    [`${INSTALL}, What the .mcpb carries`, section[1]],
   ]) {
     for (const component of components) {
       assert.ok(description.includes(component), `${name} does not name ${component}`);
     }
     assert.match(description, /degraded/, `${name} does not say the health status is degraded`);
   }
+});
+
+// The README shows one flawed specification and what the verifier says of it.
+// Both are held here to the messages a reader replays (docs/install.md) and to
+// the answer of the packaged server, so neither can be written by hand.
+test("the example of the README is what the packaged verifier answers", () => {
+  const readme = text("README.md");
+  const [shown, said] = [...readme.matchAll(/\n```text\n([\s\S]*?)\n```\n/g)].map(([, block]) => block);
+  const messages = text("docs/examples/password-reset.jsonl");
+  const { params } = messages.trim().split("\n").map((line) => JSON.parse(line)).find(({ method }) => method === "tools/call");
+  assert.equal(params.arguments.sections.map(({ content }) => content.replace(/^- /gm, "")).join("\n"), shown);
+
+  const answer = execFileSync(process.execPath, [join(ROOT, "mcp-server/index.js"), ...EXPECTED_ARGS], { input: messages, encoding: "utf8", stdio: "pipe" });
+  const { result } = JSON.parse(answer.trim().split("\n").at(-1));
+  const { violations } = JSON.parse(result.content[0].text);
+  assert.equal(violations.map(({ message }) => message).join("\n"), said);
+
+  assert.ok(text(INSTALL).includes(`\nnode ai-architect-mcp-spec/mcp-server/index.js --profile verifier < ai-architect-mcp-spec/docs/examples/password-reset.jsonl\n`));
+  assert.ok(readme.includes(`\nclaude mcp add spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier\n`));
 });

@@ -1,16 +1,16 @@
 /**
- * The check reads a figure the way an eye does: the four committed views hold
+ * The check reads a figure the way an eye does: the committed views hold
  * no defect, and a broken copy of one, or a small figure with one fault, is
  * refused with what a reader would see.
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, FLOW_PATH, PLAYBOOK_PATH, RUN_PATH } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, HERO_VIEW_PATH, RUN_PATH } from "./spec-diagrams.mjs";
 import { figureDefects } from "./figure-check.mjs";
 import { LOOK, measure, say } from "./svg-kit.mjs";
 import { REPO } from "./test-support.mjs";
 
-const VIEWS = [FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH];
+const VIEWS = [HERO_VIEW_PATH, FLOW_PATH, ARCHITECTURE_PATH, RUN_PATH, CHANGE_VIEW_PATH];
 const FONT = 'data-type-role="brick-text" font-size="20" fill="#261d17"';
 const figure = (body, width = 720) => `<svg viewBox="0 0 ${width} 400">\n${body}\n</svg>\n`;
 const text = (x, y, said = "xxxxx", more = "") => `<text x="${x}" y="${y}" ${FONT}${more}>${said}</text>`;

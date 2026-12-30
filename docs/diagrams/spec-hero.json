@@ -1,0 +1,22 @@
+{
+  "title": "Which rule will the agent build?",
+  "lead": "A specification contradicts itself. Better to know before the code.",
+  "steps": [
+    {
+      "by": "You", "tag": "YOU WROTE", "title": "The specification",
+      "example": {
+        "path": "README.md",
+        "says": [
+          ["FR-001", "The password reset link expires after 15 minutes."],
+          ["FR-003", "The password reset link expires after 60 minutes."]
+        ]
+      }
+    },
+    { "by": "Spec", "tag": "SPEC READS", "title": "Fixed rules, no model", "says": "On your machine." },
+    {
+      "by": "Spec", "tag": "SPEC ANSWERS", "title": "They disagree",
+      "example": { "path": "README.md", "says": [["Spec", "FR-003 (\"60\", against FR-001: \"15\")"]] }
+    },
+    { "by": "You", "tag": "YOU DECIDE", "title": "You settle it", "says": "Then the agent builds." }
+  ]
+}

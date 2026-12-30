@@ -9,6 +9,7 @@
   },
   "architecture": {
     "title": "Which package may use which?",
+    "short": "{layers} layers. A package uses only packages of the layers below its own. The number after a name is its layer.",
     "lead": "{layers} layers. A package uses only packages of the layers below its own; the number after a name is its layer. One draft of a section shows the way down, and the layer it does not pass through.",
     "layers": [
       {
@@ -113,6 +114,7 @@
   },
   "run": {
     "title": "Who does what in a run?",
+    "short": "Spec names one action at a time. The host, the program that runs Claude, carries it out.",
     "lead": "Spec decides one action at a time and the host, the program that runs Claude, carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service. It keeps its runs and its own measures on the local disk. The only programs it may start are git, to read the commits of a finished change, and the compiler of TypeScript, when a claim comes with code to check.",
     "reaches": [
       { "path": "packages/mcp-server/src/implementation-review.ts", "symbol": "await execute(executable, [" },
@@ -125,6 +127,7 @@
         "steps": [
           {
             "by": "Host", "title": "Start the run",
+            "short": "It sends your request.",
             "says": "The host sends your request. For a planning run it adds the Step, the piece of work to plan, and can add the accepted intent and what Codebase, the tool that reads code, observed.",
             "exchange": [{ "from": "Host", "carries": "start_pipeline" }],
             "example": {
@@ -139,6 +142,7 @@
           },
           {
             "by": "Spec", "title": "Name one action",
+            "short": "Ask you, run a model, write a file, or stop.",
             "says": "Spec reads where the run stands and answers with a single action.",
             "exchange": [{ "from": "Spec", "carries": "one action" }],
             "actions": [
@@ -154,6 +158,7 @@
           },
           {
             "by": "Host", "title": "Do it, then report",
+            "short": "Actions and results alternate until Spec says the run is over.",
             "says": "The host returns the result. This step and the one before it repeat until Spec answers done or failed.",
             "exchange": [{ "from": "Host", "carries": "submit_action_result" }],
             "example": {
@@ -172,6 +177,7 @@
         "steps": [
           {
             "by": "Spec", "title": "Look at what exists",
+            "short": "The kind of document and, when you name a folder, your code.",
             "runs": ["banner", "preflight", "context_detection", "input_analysis"],
             "says": "Spec makes sure the host can start a model session, and settles the kind of document. In an ordinary run it also asks Cortex what it remembers of the subject and, when you name a folder of code, has Codebase read it. A planning run asks neither: it works from what the host sent.",
             "stop": "one of these does not answer, unless you asked to skip this check",
@@ -187,6 +193,7 @@
           },
           {
             "by": "You", "title": "Answer what is open",
+            "short": "One question at a time.",
             "runs": ["feasibility_gate", "clarification"],
             "says": "If the request names several features, you say which one to write. Then a model words one question at a time. After a minimum of answers you may say to go on, and a maximum ends the questions. A hosted run, a job on GitHub with nobody to ask, skips this.",
             "exchange": [{ "from": "Spec", "carries": "ask_user" }, { "from": "Host", "carries": "your answer" }],
@@ -199,6 +206,7 @@
           },
           {
             "by": "Spec", "title": "Check each draft",
+            "short": "Fixed rules, no model. A broken rule sends the draft back: {attempts} attempts.",
             "runs": ["budget", "section_generation"],
             "says": "Fixed rules read every section, with no model. A section that still breaks one after its last attempt is marked failed.",
             "chain": ["A model drafts", "Spec checks the rules", "Section kept"],
@@ -210,6 +218,7 @@
           },
           {
             "by": "Host", "title": "Write the files",
+            "short": "Each one is checked against a receipt of its content.",
             "runs": ["jira_generation", "file_export"],
             "says": "A model first turns the finished sections into tickets for Jira; when that fails, the run goes on without them. Then the host writes each file. Spec moves on only when the receipt names the file and the content it gave.",
             "exchange": [{ "from": "Spec", "carries": "write_file" }, { "from": "Host", "carries": "file_written + SHA-256" }],
@@ -220,6 +229,7 @@
           },
           {
             "by": "Host", "title": "Judge the document",
+            "short": "Separate model sessions judge its claims.",
             "runs": ["self_check"],
             "says": "When Codebase read your code, the document is first compared with it, as advice. Separate model sessions then judge the claims, and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
             "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
@@ -233,6 +243,7 @@
           },
           {
             "by": "Host", "title": "Report, then end",
+            "short": "The report of the checks closes the run.",
             "runs": ["implementation_gate", "finalize"],
             "says": "The host writes the report of these checks. An ordinary run then asks you to close it, has Cortex remember what was made, and ends. A planning run first takes the steps below, and leaves nothing in Cortex.",
             "code": [
@@ -248,6 +259,7 @@
         "steps": [
           {
             "by": "Spec", "title": "Repair what the review refuses",
+            "short": "Each finding sends the document back to its drafter.",
             "says": "Spec asks you about each finding, then has the document drafted again from your answers. In a hosted run the drafter works from the review alone.",
             "chain": ["Document drafted", "All of it judged", "Document passed"],
             "back": "A refused claim is read again first: the majority of at most {refusal_readings} readings decides. A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
@@ -258,6 +270,7 @@
           },
           {
             "by": "You", "title": "Accept the Define",
+            "short": "The run waits until you have read the specification.",
             "says": "The Define is the reviewed specification. The run waits until you have read it and answered. A hosted run asks nobody: it ends here and hands over the Define with its review.",
             "example": {
               "title": "Your answers",
@@ -274,6 +287,7 @@
           },
           {
             "by": "Spec", "title": "Have the Plan reviewed",
+            "short": "One model drafts it, another one reviews it.",
             "says": "The Plan comes from the Define you accepted or, hosted, from the reviewed Define a second run is started with. Its reviewer is another model, in a session of its own.",
             "chain": ["Model A drafts", "Model B reviews", "Reviewed Plan"],
             "back": "B's findings go back to A, {plan_revisions:times} at most.",
@@ -285,6 +299,7 @@
           },
           {
             "by": "Host", "title": "Read the results",
+            "short": "The specification, its review and the reviewed Plan.",
             "says": "The Define, its review and the reviewed Plan, each tied to its content by a fingerprint, its SHA-256.",
             "exchange": [{ "from": "Host", "carries": "get_pipeline_state" }, { "from": "Spec", "carries": "Define, review, Plan" }],
             "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "const define = readDefineHandoff(state, found.run.action);" }]

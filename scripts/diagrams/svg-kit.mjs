@@ -27,9 +27,6 @@ export const PAPER = LOOK.colours;
 export const TYPE = LOOK.portrait.type;
 export const FAMILY = LOOK.families;
 
-/** The status look each badge word takes: a practice's coverage reads as the status it summarises. */
-export const BADGE_STATUS = { ready: "ready", covered: "ready", next: "next", planned: "next", gap: "gap", partial: "gap" };
-
 // What a value written into SVG may be: character data or an attribute value,
 // never markup. The five XML-reserved characters become entities, & first so
 // that no entity is escaped twice.
@@ -117,17 +114,12 @@ function square(x, y, status) {
   return `<rect x="${round(x)}" y="${round(y)}" width="${SQUARE.width}" height="${SQUARE.height}" rx="${SQUARE.rx}" fill="${fill}" stroke="${stroke}" stroke-width="${SQUARE.outline}"${dashed}/>`;
 }
 
-export function badgeWidth(word) {
-  return SQUARE.width + BADGE_GAP + measure(word, "badge");
-}
-
 /** The only mark that carries a status word (class "badge"): its square, then the word in its colour; `y` is the baseline. */
 export function badge(word, x, y) {
-  const status = BADGE_STATUS[word];
   return [
     `<g class="badge" data-status="${word}">`,
-    square(x, y - 17, status),
-    say(x + SQUARE.width + BADGE_GAP, y, "badge", word, { fill: LOOK.status[status].word }),
+    square(x, y - 17, word),
+    say(x + SQUARE.width + BADGE_GAP, y, "badge", word, { fill: LOOK.status[word].word }),
     "</g>",
   ].join("");
 }

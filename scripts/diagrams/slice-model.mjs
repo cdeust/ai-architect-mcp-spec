@@ -38,7 +38,7 @@ const KEYS = {
   playbook: ["title", "pdf", "sha256", "figure", "outside_figure"],
   practice: ["id", "title", "column", "pages", "outside"],
   edge: ["from", "to", "kind"],
-  stage: ["id", "number", "title", "owner", "runs", "text", "example"],
+  stage: ["id", "number", "title", "owner", "runs", "short", "text", "example"],
   example: ["path", "title", "says"],
   architect_os: ["repository", "commit", "note"],
   capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap", "missing"],
@@ -136,7 +136,7 @@ function checkStages(slice, repo, errors) {
     const where = `stages[${index}]`;
     if (stage.number !== index + 1) errors.push({ code: "SLICE_STAGE_ORDER", where });
     if (!OWNERS.includes(stage.owner)) errors.push({ code: "SLICE_BAD_OWNER", where });
-    if (!isText(stage.title) || !isText(stage.text)) errors.push({ code: "SLICE_MISSING_TEXT", where });
+    if (!isText(stage.title) || !isText(stage.short) || !isText(stage.text)) errors.push({ code: "SLICE_MISSING_TEXT", where });
     checkExample(stage.example, `${where}.example`, repo, errors);
   });
   if (keysOf("architect_os", slice.architect_os, "architect_os", errors)) {

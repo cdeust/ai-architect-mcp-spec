@@ -144,6 +144,7 @@ function checkReach({ reaches }, repo, errors) {
 }
 
 function checkStep(step, repo, errors) {
+  if (!step.short) errors.push({ code: "STRUCTURE_STEP_WITHOUT_SHORT", where: step.title });
   if (!ACTORS.includes(step.by)) errors.push({ code: "STRUCTURE_BAD_ACTOR", where: `${step.title}: ${step.by}` });
   for (const { from } of step.exchange ?? []) if (!SIDES.includes(from)) errors.push({ code: "STRUCTURE_BAD_ACTOR", where: `${step.title}: ${from}` });
   if (!step.code?.length) errors.push({ code: "STRUCTURE_STEP_WITHOUT_CODE", where: step.title });

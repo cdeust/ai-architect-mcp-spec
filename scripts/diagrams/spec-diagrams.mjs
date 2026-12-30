@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * spec-diagrams.mjs — render the views of docs/diagrams/spec-slice.json,
- * spec-structure.json and spec-change.json.
+ * spec-diagrams.mjs — render the views of docs/diagrams/spec-hero.json,
+ * spec-slice.json, spec-structure.json and spec-change.json.
  *
  *   node scripts/diagrams/spec-diagrams.mjs           # check: exit 1 when a view differs from the file
  *   node scripts/diagrams/spec-diagrams.mjs --write   # rewrite the views (`pnpm diagrams`)
@@ -10,10 +10,11 @@
  * text does not fit its place or a reader would see marks run into each other
  * (figure-check.mjs; each reason printed), or the arguments are not
  * one of the two forms above. The views are
- * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg,
+ * docs/diagrams/spec-hero.svg, docs/diagrams/spec-delivery-flow.svg,
  * docs/diagrams/spec-architecture.svg, docs/diagrams/spec-run.svg,
- * docs/diagrams/spec-change.svg and the generated blocks of README.md; none is
- * edited by hand. docs/diagrams/three-repositories.svg is architect-os's, copied with
+ * docs/diagrams/spec-change.svg and the generated blocks of README.md and of
+ * the pages of docs/ (doc-block.mjs); none is edited by hand.
+ * docs/diagrams/three-repositories.svg is architect-os's, copied with
  * its digest.
  */
 
@@ -22,9 +23,9 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
-import { renderPlaybook } from "./playbook-view.mjs";
-import { withChangeBlock, withReadmeBlocks, withStructureBlock } from "./readme-block.mjs";
-import { SHARED_VIEW_PATH, checkDigests } from "./shared-data.mjs";
+import { HERO_PATH, renderHero, validateHero } from "./hero-view.mjs";
+import { renderPages } from "./doc-block.mjs";
+import { checkDigests } from "./shared-data.mjs";
 import { STRUCTURE_PATH, validateStructure } from "./structure-model.mjs";
 import { renderArchitecture } from "./architecture-view.mjs";
 import { renderRun } from "./run-view.mjs";
@@ -33,13 +34,12 @@ import { withFacts } from "./code-facts.mjs";
 import { CHANGE_PATH, validateChange } from "./change-model.mjs";
 import { renderChange } from "./change-view.mjs";
 
+export const HERO_VIEW_PATH = "docs/diagrams/spec-hero.svg";
 export const SLICE_PATH = "docs/diagrams/spec-slice.json";
 export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
-export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
 export const ARCHITECTURE_PATH = "docs/diagrams/spec-architecture.svg";
 export const RUN_PATH = "docs/diagrams/spec-run.svg";
 export const CHANGE_VIEW_PATH = "docs/diagrams/spec-change.svg";
-export const README_PATH = "README.md";
 
 /** A reader of the repository at `root`: the text of a file (read once), or undefined; the files under a directory. */
 export function fileRepo(root, readDirectory = readdirSync, inspectLink = statSync) {
@@ -92,19 +92,19 @@ export function fileRepo(root, readDirectory = readdirSync, inspectLink = statSy
 export function generate(repo) {
   const shared = checkDigests(repo);
   if (shared.length > 0) return { errors: shared, views: new Map() };
-  const sources = [SLICE_PATH, STRUCTURE_PATH, CHANGE_PATH].map((path) => parsed(repo, path));
+  const sources = [HERO_PATH, SLICE_PATH, STRUCTURE_PATH, CHANGE_PATH].map((path) => parsed(repo, path));
   const refused = sources.flatMap((source) => source.errors);
   if (refused.length > 0) return { errors: refused, views: new Map() };
-  const [slice, structure, change] = sources.map((source) => source.value);
-  const errors = [...validateSlice(slice, repo), ...validateStructure(structure, repo), ...validateChange(change, repo)];
+  const [hero, slice, structure, change] = sources.map((source) => source.value);
+  const errors = [...validateHero(hero, repo), ...validateSlice(slice, repo), ...validateStructure(structure, repo), ...validateChange(change, repo)];
   if (errors.length > 0) return { errors, views: new Map() };
   const views = new Map([
+    [HERO_VIEW_PATH, renderHero(hero)],
     [FLOW_PATH, renderFlow(slice)],
-    [PLAYBOOK_PATH, renderPlaybook(slice)],
     [ARCHITECTURE_PATH, renderArchitecture(structure, repo)],
     [RUN_PATH, renderRun(structure)],
-    [CHANGE_VIEW_PATH, renderChange(change, repo)],
-    [README_PATH, withChangeBlock(withStructureBlock(withReadmeBlocks(repo.read(README_PATH), slice, repo.read(SHARED_VIEW_PATH)), structure, repo), change, repo)],
+    [CHANGE_VIEW_PATH, renderChange(change)],
+    ...renderPages({ hero, slice, structure, change }, repo),
   ]);
   const defects = [...views].filter(([path]) => path.endsWith(".svg"))
     .flatMap(([path, svg]) => figureDefects(svg).map((defect) => ({ code: "FIGURE_DEFECT", where: `${path}: ${defect}` })));
@@ -140,8 +140,8 @@ export function main(argv, repo, write, log) {
   let generated;
   try { generated = generate(repo); }
   catch (error) {
-    // A text that does not fit its place, a README without its blocks, a shared picture that says nothing: named refusals, not crashes.
-    const named = /^(LAYOUT_[A-Z_]+|README_BLOCK_MISSING|SHARED_VIEW_WITHOUT_DESCRIPTION): /.exec(error?.message ?? "");
+    // A text that does not fit its place, a page without its blocks, a shared picture that says nothing: named refusals, not crashes.
+    const named = /^(LAYOUT_[A-Z_]+|PAGE_BLOCK_MISSING|SHARED_VIEW_WITHOUT_DESCRIPTION): /.exec(error?.message ?? "");
     if (named === null) throw error;
     log(error.message);
     return 2;

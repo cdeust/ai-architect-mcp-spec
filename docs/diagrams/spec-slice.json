@@ -51,6 +51,7 @@
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
+      "short": "Spec reads the request and asks you what is left open.",
       "runs": ["banner", "preflight", "context_detection", "input_analysis", "feasibility_gate", "clarification"],
       "text": "Spec reads the request, has Codebase read your code when you name a folder, and asks you what is left open.",
       "example": {
@@ -62,6 +63,7 @@
         ]
       } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
+      "short": "Rules check each draft, then independent reviewers judge it.",
       "runs": ["budget", "section_generation", "jira_generation", "file_export", "self_check"],
       "text": "The PRD says what to build. Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding. A hosted run, a job on GitHub, asks nobody: the drafter repairs them, {hosted_revisions:times} at most.",
       "example": {
@@ -72,6 +74,7 @@
         ]
       } },
     { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
+      "short": "You accept the specification. One model drafts the Plan, another one reviews it.",
       "runs": ["implementation_gate", "finalize"],
       "text": "You accept the Define, the reviewed specification. From it, one model drafts the Plan, the changes to make, and another one reviews it.",
       "example": {
@@ -84,7 +87,7 @@
   ],
   "architect_os": {
     "repository": "cdeust/architect-os",
-    "commit": "650bb763231934207a42689673bb3734f39c406b",
+    "commit": "d22181d1bc5744ff26916ab755679f758072a4fa",
     "note": "Spec's stages run inside the station of Spec in the picture the repositories share. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so no status of theirs is given here. What the paired rows say is missing was read in architect-os at this commit:"
   },
   "capabilities": [
@@ -314,11 +317,6 @@
       "missing": "The latest release is older than the review of the Plan, so architect-os takes Spec from a commit."
     },
     {
-      "id": "gated-live-run", "stage": "paired", "title": "A real request carried through to a merge",
-      "status": "next", "roadmap": "P-3",
-      "missing": "Real runs have given a Define and a Plan; none has passed the tests on GitHub and been merged yet."
-    },
-    {
       "id": "model-evals-live", "stage": "paired", "title": "Tests of the prompts with real models",
       "status": "next", "practice": "evals", "page": 34, "roadmap": "P-5",
       "missing": "Every nightly run with real models ended red, and they are switched off."
@@ -345,6 +343,13 @@
         "path": "docs/design/journal/397.md" },
       "exercised": ["scope-review", "define-handoff", "hosted-plan", "plan-proposal", "plan-review"],
       "not_exercised": "Hosted jobs of architect-os published the Define (#372) and the Plan (#373) of one intent, and both were merged. The Build that followed was refused by its review, so there was no delivery, no gate and no CI, and no review dossier was read."
+    },
+    {
+      "id": "architect-os#454, #455, #457 and #458", "date": "2026-12-30", "spec_commit": "d83e584117aab795e7fb2fb858d68d4647d1e390",
+      "record": { "repository": "cdeust/architect-os", "commit": "d22181d1bc5744ff26916ab755679f758072a4fa",
+        "path": "steps/launcher-root-delivered/report.md" },
+      "exercised": ["scope-review", "define-handoff", "hosted-plan", "plan-proposal", "plan-review"],
+      "not_exercised": "The first complete hosted run: an intent (#454), its Define (#455), its Plan (#457) and the built change (#458), which passed the gate of architect-os and its CI and was merged. It ran with Claude, on a small change in architect-os itself. None has run with OpenAI yet, and none on a repository the owner does not own. No review dossier was read."
     }
   ]
 }

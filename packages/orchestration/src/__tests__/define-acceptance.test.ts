@@ -182,9 +182,9 @@ describe("the operator's acceptance of a planning run's Define", () => {
     expect(out.state.planning?.proposal).toBeUndefined();
   });
 
-  it("is documented in the README as the exact bytes the run asks", () => {
-    const readme = readFileSync(fileURLToPath(new URL("../../../../README.md", import.meta.url)), "utf8");
-    expect(readme).toContain("\n```json\n" + CONTRACT_QUESTION + "\n```\n");
+  it("is documented in docs/planning-protocol.md as the exact bytes the run asks", () => {
+    const page = readFileSync(fileURLToPath(new URL("../../../../docs/planning-protocol.md", import.meta.url)), "utf8");
+    expect(page).toContain("\n```json\n" + CONTRACT_QUESTION + "\n```\n");
   });
 
   it("serves a run without a planning request as before, with no acceptance", () => {

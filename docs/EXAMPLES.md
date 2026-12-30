@@ -203,7 +203,7 @@ prd-output/run_lzx8f/
   └── stage-5.affected_symbols.json
 ```
 
-`10-verification-report.md` follows at `implementation_gate`. The files of every other context are listed in the README, section "Exported files per context profile".
+`10-verification-report.md` follows at `implementation_gate`. The files of every other context are listed in [the protocol between Spec and its host](planning-protocol.md#exported-files-per-context-profile).
 
 ### Step 11 — Self-check (multi-judge verification)
 

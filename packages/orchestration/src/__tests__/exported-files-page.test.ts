@@ -1,10 +1,11 @@
 /**
- * The README's "Exported files per context profile" table lists exactly the
+ * The "Exported files per context profile" table of
+ * docs/planning-protocol.md lists exactly the
  * files `file_export` writes for each PRD context.
  *
  * Proves: for every context in SECTIONS_BY_CONTEXT, a run whose scheduled
  * sections all passed with content, and whose JIRA generation succeeded,
- * writes the files named on that context's README row, no more and no fewer.
+ * writes the files named on that context's row, no more and no fewer.
  * This is the most files a run of that context can write; a failed or
  * skipped section can only remove files (see file-export.ts module doc).
  *
@@ -21,8 +22,8 @@ import type { RequestSize } from "@prd-gen/core";
 import { makeCannedDispatcher, newPipelineState, plannedSections, SECTIONS_BY_CONTEXT, step } from "../index.js";
 import type { PipelineState } from "../index.js";
 
-const README = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../../../../README.md"),
+const PAGE = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../../../docs/planning-protocol.md"),
   "utf8",
 );
 
@@ -70,10 +71,10 @@ function exportedFiles(context: Context, request_size: RequestSize = "standard")
   return written.sort();
 }
 
-/** context → file basenames, read from the README table. */
-function readmeTable(): Map<string, string[]> {
-  const section = README.split("### Exported files per context profile")[1];
-  expect(section, "README has an 'Exported files per context profile' section").toBeDefined();
+/** context → file basenames, read from the table of the page. */
+function pageTable(): Map<string, string[]> {
+  const section = PAGE.split("## Exported files per context profile")[1];
+  expect(section, "the page has an 'Exported files per context profile' section").toBeDefined();
   const rows = new Map<string, string[]>();
   for (const line of (section ?? "").split("\n")) {
     const row = /^\| `([a-z]+)` \| (.+) \|$/.exec(line);
@@ -84,8 +85,8 @@ function readmeTable(): Map<string, string[]> {
   return rows;
 }
 
-describe("README exported-files table", () => {
-  const table = readmeTable();
+describe("the exported-files table of docs/planning-protocol.md", () => {
+  const table = pageTable();
 
   it("has one row per PRD context", () => {
     expect([...table.keys()].sort()).toEqual(Object.keys(SECTIONS_BY_CONTEXT).sort());
@@ -98,8 +99,8 @@ describe("README exported-files table", () => {
   }
 
   it("lists the files a run declared tiny writes, whatever its context but an incident", () => {
-    const sentence = /A run declared `request_size: "tiny"` writes (.+?), whatever its context/.exec(README);
-    expect(sentence, "README says what a tiny run writes").not.toBeNull();
+    const sentence = /A run declared `request_size: "tiny"` writes (.+?), whatever its context/.exec(PAGE);
+    expect(sentence, "the page says what a tiny run writes").not.toBeNull();
     const files = [...sentence![1].matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort();
     for (const context of Object.keys(SECTIONS_BY_CONTEXT) as Context[]) {
       const expected = context === "incident" ? table.get("incident") : files;

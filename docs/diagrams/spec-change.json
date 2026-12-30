@@ -3,10 +3,12 @@
     "reviews": { "path": "scripts/ci_review_runs.py", "within": "\"claude-review.yml\": {", "symbol": "\"cap\"" }
   },
   "title": "How does a change get into main?",
+  "short": "From a pull request to a tested main.",
   "lead": "From a pull request to a tested main, step by step. A workflow is a file that tells GitHub which jobs to run; a box under a step names the jobs of one.",
   "steps": [
     {
       "by": "You", "title": "Open a pull request",
+      "short": "The proof, the test and the reading start together.",
       "says": "You put the change on a branch and ask for it to enter main. The proof, the test and the reading then start together, and again at each commit you push.",
       "code": [
         { "path": ".github/workflows/gate.yml", "symbol": "pull_request:" },
@@ -15,6 +17,7 @@
     },
     {
       "by": "GitHub", "title": "Prove the decisions",
+      "short": "A proof checker reads the rules of what may enter main.",
       "says": "Small programs hold the rules of what may enter main, and a few rules of Spec itself. They are written in Rattle, a language with a proof checker. This job proves each program, compares its table with the one in use, and checks that weakened copies are refused. If main has already signed a proof of the very same files, that proof counts and the work is not done again.",
       "jobs": [{ "workflow": "gate.yml", "rows": [["gate-linux-proofs", "every program of the folder rattle/ is proved"]] }],
       "code": [
@@ -25,6 +28,7 @@
     },
     {
       "by": "GitHub", "title": "Test it on Linux and macOS",
+      "short": "The test comes from main. It also plants faults in your lines, and your tests must notice each one.",
       "says": "The rules of this test come from main, so a change cannot soften the test that judges it. It holds these checks:",
       "checks": [
         ["native", "build the local database for this machine"],
@@ -53,6 +57,7 @@
     },
     {
       "by": "Claude", "title": "Read it, part by part",
+      "short": "A session reads one part and can change nothing. Every part must be approved.",
       "says": "The first review reads the whole change, cut into parts, one session for each part. A later one reads what is new since. A session can read and change nothing. The change is approved only when every part is, and refused when a part cannot be read in full. A pull request gets {reviews} reviews, and one more when a label asks for it. A small update of a dependency, made by the robot of GitHub, needs none.",
       "jobs": [
         { "workflow": "claude-review-request.yml", "rows": [["request", "asks for the review"]] },
@@ -78,6 +83,7 @@
     },
     {
       "by": "Robot", "title": "Merge it",
+      "short": "Only the commit Claude approved, after its jobs passed. The owner merges by hand what changes the judges.",
       "says": "A robot of main looks each time one of these ends well:",
       "wakes": [["gate", "the test and the proof"], ["PR Review", "the reading by Claude"], ["Pipeline", "the older tests, below"]],
       "also": "It merges when Claude approved this very commit and these jobs passed on it:",
@@ -125,6 +131,7 @@
     },
     {
       "by": "GitHub", "title": "Test main again",
+      "short": "A version is tagged only when all of it passed.",
       "says": "What main holds after the merge is tested again on Linux. The server is started and the plugin installed on macOS and Windows too. A version is tagged only when all of it passed.",
       "last": { "workflow": "pipeline-post-merge.yml", "job": "tag", "apart": ["proof-record"] },
       "jobs": [

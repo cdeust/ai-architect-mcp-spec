@@ -5,13 +5,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, RUN_PATH, SLICE_PATH } from "./spec-diagrams.mjs";
+import { ARCHITECTURE_PATH, CHANGE_VIEW_PATH, FLOW_PATH, HERO_VIEW_PATH, RUN_PATH, SLICE_PATH } from "./spec-diagrams.mjs";
 import { CHANGE_PATH } from "./change-model.mjs";
 import { STRUCTURE_PATH } from "./structure-model.mjs";
+import { HERO_PATH } from "./hero-view.mjs";
 import { LOOK } from "./svg-kit.mjs";
 import { REPO, textsOf } from "./test-support.mjs";
 
-const VIEWS = [[FLOW_PATH, SLICE_PATH], [PLAYBOOK_PATH, SLICE_PATH], [ARCHITECTURE_PATH, STRUCTURE_PATH], [RUN_PATH, STRUCTURE_PATH], [CHANGE_VIEW_PATH, CHANGE_PATH]]
+const VIEWS = [[HERO_VIEW_PATH, HERO_PATH], [FLOW_PATH, SLICE_PATH], [ARCHITECTURE_PATH, STRUCTURE_PATH], [RUN_PATH, STRUCTURE_PATH], [CHANGE_VIEW_PATH, CHANGE_PATH]]
   .map(([path, source]) => [path, REPO.read(path), source]);
 const attributesOf = (written) => Object.fromEntries([...written.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
 /** Every colour the look names: its palette and the strokes, washes and words of its statuses. */
@@ -51,7 +52,7 @@ describe.each(VIEWS)("%s", (path, svg, source) => {
     const marks = [...svg.matchAll(/<!--[\s\S]*?-->|<([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*\/?>/g)];
     expect(marks.filter(([, name]) => name === undefined)).toHaveLength(2);
     const tags = marks.filter(([, name]) => name !== undefined);
-    expect(tags.length).toBeGreaterThan(50);
+    expect(tags.filter(([, name]) => name === "text")).toHaveLength(textsOf(svg).length);
     for (const [, name, written] of tags) {
       expect(LOOK.closed.elements, name).toContain(name);
       for (const [key, value] of Object.entries(attributesOf(written)).filter(([each]) => each !== "xmlns")) {
@@ -65,7 +66,7 @@ describe.each(VIEWS)("%s", (path, svg, source) => {
 
   it("gives each text its role, the role's family, size and weight, and 18 units at least", () => {
     const texts = [...svg.matchAll(/<text ([^>]*)>/g)].map(([, written]) => attributesOf(written));
-    expect(texts.length).toBeGreaterThan(20);
+    expect(texts).toHaveLength(textsOf(svg).length);
     for (const read of texts) {
       const type = LOOK.portrait.type[read["data-type-role"]];
       expect(type, JSON.stringify(read)).toBeDefined();
@@ -89,7 +90,8 @@ describe.each(VIEWS)("%s", (path, svg, source) => {
 
   it("keeps a status word inside its badge only", () => {
     const texts = textsOf(svg.replace(/<g class="badge"[^>]*>.*?<\/g>/g, ""));
-    expect(texts.length).toBeGreaterThan(20);
+    expect(texts).toHaveLength(textsOf(svg).length - svg.split('class="badge"').length + 1);
+    expect(texts.length).toBeGreaterThan(0);
     expect(texts.filter((said) => /\b(ready|gap|next|covered|planned|partial)\b/i.test(said))).toEqual([]);
   });
 
