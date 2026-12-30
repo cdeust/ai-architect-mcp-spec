@@ -8,11 +8,11 @@ import { describe, expect, it } from "vitest";
 import { FLOW_PATH } from "./spec-diagrams.mjs";
 import { practiceCoverage } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
-import { renderPlaybookBlock, renderSliceBlock } from "./doc-block.mjs";
+import { markdownText, renderPlaybookBlock, renderSliceBlock } from "./doc-block.mjs";
 import { REPO, SLICE, cap, codes, copy, groupOf, mark, overlay, textsOf, vitestImports } from "./test-support.mjs";
 
 const badgeIn = (svg, id) => groupOf(svg, id).match(/class="badge" data-status="(\w+)"/)?.[1];
-const titleOf = new Map(SLICE.practices.map((practice) => [practice.id, practice.title.replace("&", "\\&")]));
+const titleOf = new Map(SLICE.practices.map((practice) => [practice.id, markdownText(practice.title)]));
 /** What the table of the practices says of one: its coverage and its count. */
 const coverageIn = (block, id) => block.split("\n").find((line) => line.startsWith(`| ${titleOf.get(id)} |`))?.split(" | ")[5];
 /** The status the table of the capabilities gives one, by its title. */
