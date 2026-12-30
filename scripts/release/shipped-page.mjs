@@ -9,6 +9,11 @@
  * the repository at the tag of the version that manifest.json states, so that
  * the page shows what this release documents. The words stay those of the one
  * README; no second one is kept by hand.
+ *
+ * The links hold once the tag of that version is on this commit, as a release
+ * puts it. Staged before, a page leads to the tag of the last release, which
+ * may not hold a file added since, such as a new picture. Its test reads the
+ * files of the current tree, never those of a tag.
  */
 
 import { readFileSync } from "node:fs";
