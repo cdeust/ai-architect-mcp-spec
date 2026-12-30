@@ -142,7 +142,7 @@ describe("a hosted Define whose judge reply cannot be read", () => {
       ({ ...pass(id), ...(id === "AC-002" && { verdict: "INCONCLUSIVE", rationale: "It names no output." }) })));
     const revised = DOCUMENT.acceptance_criteria!.replace("before any publication", "and print `stopped`");
     const { state, action, actions } = drive(hostedState(), {
-      judge: (invocation, round) => round === 0 ? criteria(inconclusive)(invocation, 0) : passing(invocation),
+      judge: criteria(inconclusive, inconclusive),
       draft: (section, _state, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>") ? revised : undefined,
     });
     expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
@@ -150,7 +150,8 @@ describe("a hosted Define whose judge reply cannot be read", () => {
     expect(state.define_revision!.rounds[0]!.findings[0]!.verdicts).toEqual([
       { reviewer: "genius:borges, claude-opus-5-5", verdict: "INCONCLUSIVE", reason: "It names no output." },
     ]);
-    expect(batches(actions, JUDGES)).toHaveLength(2);
+    // Two readings of the first text refuse it, and one of the revised text accepts it.
+    expect(batches(actions, JUDGES).map(askedIn)).toEqual([CLAIMS, ["AC-002"], CLAIMS]);
   });
 });
 

@@ -21,7 +21,7 @@ export const MAX_AXIS_CITATIONS = 8;
  * (semantic-review.ts); a judge of a planning run, after a reply that gives
  * no readable verdict on a claim it was asked about
  * (handlers/self-check-replies.ts), counted for each reading of the claim
- * (handlers/second-reading.ts). source: provisional heuristic; one retry
+ * (handlers/refusal-confirmation.ts). source: provisional heuristic; one retry
  * absorbs a malformed reply without letting a reviewer that keeps failing
  * loop the run.
  */
@@ -89,6 +89,18 @@ export const SemanticReviewStateFields = {
 import { AgentIdentitySchema, JudgeVerdictSchema } from "@prd-gen/core";
 
 /**
+ * How many readings of a document settle the refusal of a claim: the smallest
+ * odd number with a majority that is not one reading alone, so a refusal, or
+ * the acceptance that sets it aside, always has two
+ * (handlers/refusal-confirmation.ts).
+ */
+export const REFUSAL_READINGS = 3;
+
+/** The readings of the claims whose refusal is being confirmed, in the order they were taken: the verdicts of each, in slot order. */
+export const RefusalReadingsSchema = z.array(z.array(JudgeVerdictSchema).min(1));
+export type RefusalReadings = z.infer<typeof RefusalReadingsSchema>;
+
+/**
  * Snapshot of the verification plan dispatched in self-check Phase A.
  * Persisted so Phase B can map invocation_id → claim/judge without re-running
  * planDocumentVerification (which would corrupt attribution if state.sections
@@ -137,19 +149,19 @@ export const VerificationPlanSnapshotSchema = z
      * Set while a planning run asks its judges again: `count` retries were
      * asked of this reading, and `verdicts`, parallel to claim_ids, holds
      * what was read so far, null for each slot `batch_id` asks again. A
-     * second reading starts at 0: its first ask retries nothing.
+     * reading that confirms a refusal starts at 0: its first ask retries
+     * nothing.
      */
     retry: z.strictObject({
       count: z.number().int().min(0).max(REVIEW_REPLY_RETRIES),
       verdicts: z.array(JudgeVerdictSchema.nullable()),
     }).optional(),
     /**
-     * Set once a planning run asks a second reading of the claims this review
-     * refuses and the review before accepted word for word
-     * (handlers/second-reading.ts): what their judges said first, in slot
-     * order. Shown in the report, it decides nothing.
+     * Set while a planning run confirms the refusals of its first reading
+     * (handlers/refusal-confirmation.ts): the claims `batch_id` reads again,
+     * and the readings taken before it.
      */
-    first_readings: z.array(JudgeVerdictSchema).min(1).optional(),
+    confirming: z.strictObject({ claims: z.array(z.string()).min(1), readings: RefusalReadingsSchema.min(1) }).optional(),
   })
   .refine((s) => s.claim_ids.length === s.judges.length, {
     message:
@@ -160,9 +172,9 @@ export const VerificationPlanSnapshotSchema = z
     message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
     path: ["retry"],
   })
-  .refine(({ first_readings, retry }) => first_readings ? retry !== undefined : retry?.count !== 0, {
-    message: "VerificationPlanSnapshot: a second reading holds the slots it asks in retry, and only it starts at 0 retries.",
-    path: ["first_readings"],
+  .refine(({ confirming, retry }) => confirming ? retry !== undefined : retry?.count !== 0, {
+    message: "VerificationPlanSnapshot: a reading that confirms a refusal holds the slots it asks in retry, and only it starts at 0 retries.",
+    path: ["confirming"],
   });
 export type VerificationPlanSnapshot = z.infer<
   typeof VerificationPlanSnapshotSchema

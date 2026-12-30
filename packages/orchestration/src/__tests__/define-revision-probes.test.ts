@@ -666,8 +666,7 @@ describe("define_revision.stopped handling", () => {
 
   it("deduplicates identical source spans and never freezes a span shared with a refused claim", () => {
     const at = proceed(script, begin());
-    const shared = "Encrypt secrets with AES behind a hexagonal port.";
-    const secText = "All requests need authentication with a token.\n\n" + shared;
+    const secText = "All requests need authentication with a token.\n\nEncrypt secrets with AES.";
     // Direct check: build a report with a finding that has 2 spans where only 1 was previously accepted (exercises spans.some vs spans.every).
     const reportState: PipelineState = {
       ...at.state,
@@ -696,28 +695,25 @@ describe("define_revision.stopped handling", () => {
 
     // In security_considerations:
     // - Paragraph 1 has both SEC-01-AUTHENTICATION (FAIL) and SEC-04-TOKEN (PASS) -> shared span MUST NOT be frozen.
-    // - Paragraph 2 has both SEC-02-SECRETS (PASS) and SEC-03-AES (PASS) -> identical span deduplicated to 1 frozen entry, for both claims.
-    // The architecture section states the same sentence: a span is one of its own section, for the claim read there.
+    // - Paragraph 2 has both SEC-02-SECRETS (PASS) and SEC-03-AES (PASS) -> identical span deduplicated to 1 frozen entry.
     const withSec: PipelineState = {
       ...at.state,
       define_revision: undefined,
       sections: [
         ...at.state.sections,
         { section_type: "security_considerations", status: "passed", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [], content: secText },
-        { section_type: "technical_specification", status: "passed", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [], content: shared },
       ],
       pending_completion: {
         ...at.state.pending_completion!,
         outcome: { status: "passed", reasons: [] },
         verification: {
           ...at.state.pending_completion!.verification!,
-          claims_evaluated: at.state.pending_completion!.verification!.claims_evaluated + 5,
+          claims_evaluated: at.state.pending_completion!.verification!.claims_evaluated + 4,
           judge_verdicts: [
             ...at.state.pending_completion!.verification!.judge_verdicts!,
             { claim_id: "SEC-01-AUTHENTICATION", verdict: "FAIL", judge: { kind: "genius", name: "borges" }, confidence: 0.9, rationale: "r", caveats: [], model: reviewer.model },
             { claim_id: "SEC-02-SECRETS", verdict: "PASS", judge: { kind: "genius", name: "borges" }, confidence: 0.9, rationale: "r", caveats: [], model: reviewer.model },
             { claim_id: "SEC-03-AES", verdict: "PASS", judge: { kind: "genius", name: "borges" }, confidence: 0.9, rationale: "r", caveats: [], model: reviewer.model },
-            { claim_id: "ARCH-HEXAGONAL", verdict: "PASS", judge: { kind: "genius", name: "borges" }, confidence: 0.9, rationale: "r", caveats: [], model: reviewer.model },
             { claim_id: "SEC-04-TOKEN", verdict: "PASS", judge: { kind: "genius", name: "borges" }, confidence: 0.9, rationale: "r", caveats: [], model: reviewer.model },
           ],
         },
@@ -729,15 +725,13 @@ describe("define_revision.stopped handling", () => {
       model_receipts: [
         ...withSec.model_receipts!,
         { invocation_id: "section_generate_security_considerations", ...drafter, session_id: "s-sec-draft" },
-        { invocation_id: "section_generate_technical_specification", ...drafter, session_id: "s-tech-draft" },
         { invocation_id: `self_check_scope_coverage_${secDigest}`, ...reviewer, session_id: "s-sec-scope" },
       ],
       semantic_review: { digest: secDigest, axes: { scope_creep: { status: "clear", citations: [] }, missing_edge_case: { status: "clear", citations: [] } } },
     };
     const secRound = withReviewRound(secReady).state.define_revision!.rounds[0]!;
-    expect(secRound.frozen.filter(({ section }) => ["security_considerations", "technical_specification"].includes(section))).toEqual([
-      { section: "security_considerations", span: shared, claims: ["SEC-02-SECRETS", "SEC-03-AES"] },
-      { section: "technical_specification", span: shared, claims: ["ARCH-HEXAGONAL"] },
+    expect(secRound.frozen.filter((s) => s.section === "security_considerations")).toEqual([
+      { section: "security_considerations", span: "Encrypt secrets with AES." },
     ]);
   });
 });

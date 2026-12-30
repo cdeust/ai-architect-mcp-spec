@@ -70,7 +70,7 @@ import type { PlanningRequest } from "./types/plan-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
 import { largestActionChars, MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "./types/state/bounded-io.js";
 import type { ReviewRound } from "./types/state/define-revision.js";
-import { REVIEW_REPLY_RETRIES } from "./types/state/verification-plan.js";
+import { REFUSAL_READINGS, REVIEW_REPLY_RETRIES } from "./types/state/verification-plan.js";
 
 /**
  * The characters a section's text adds to a reviewer's action. The prompt
@@ -113,8 +113,8 @@ const roomFor = (chars: number, held: number): number => MODEL_ACTION_MAX_CHARS 
 /** What the costliest claim of `sections` leaves a document of `planned` sections in its judge's action; no bound without a claim. */
 function roomBesideClaims(state: PipelineState, planned: readonly SectionStatus[], sections: readonly JudgedSection[]): number {
   const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
-  // The longest ids a batch may take: those of the last retry of a second reading.
-  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES, 2);
+  // The longest ids a batch may take: those of the last retry of the last reading.
+  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES, REFUSAL_READINGS);
   const invocation_id = invocationIdFor(0, invocation_suffix);
   const prd_excerpt = documentExcerpt(planned.map(({ section_type }) => ({ type: section_type, content: "x" })));
   const alone = judgeSlots(reduceJudgeRequests(planJudges(state, sections).judge_requests, config), config)

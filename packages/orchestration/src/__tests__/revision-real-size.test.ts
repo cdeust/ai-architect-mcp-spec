@@ -51,8 +51,8 @@ function run(size: "tiny" | "standard") {
       reads.push([section, revisionOf(prompt).findings.map(({ subject }) => subject)]);
       return revised(text, prompt);
     },
-    judge: ({ prompt }, round) => JSON.stringify(claimIdsInJudgePrompt(prompt)
-      .map((claim) => claim === "FR-010" && round === 0 ? { ...pass(claim), verdict: "FAIL", rationale: REASON } : pass(claim))),
+    judge: ({ prompt }, _batch, { define_revision }) => JSON.stringify(claimIdsInJudgePrompt(prompt)
+      .map((claim) => claim === "FR-010" && !define_revision ? { ...pass(claim), verdict: "FAIL", rationale: REASON } : pass(claim))),
   });
   return { state, action, actions, reads };
 }

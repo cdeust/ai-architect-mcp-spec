@@ -63,7 +63,7 @@ const PLAN_MISMATCH = "the claims of this document are no longer those its judge
   "so no verdict can be matched to a claim. Start the run again.";
 
 const NOT_JUDGED = "The text was not judged on these claims, so nothing was revised.";
-const NOT_READ_TWICE = "The review before accepted these claims in the same words, so its refusal needed this second reading; nothing was revised.";
+const NOT_CONFIRMED = "An earlier reading of this document refused these claims, and a refusal counts only when two readings give it, so nothing was revised.";
 
 /** Names each invocation left unread: its judge, its model, why, and the claims, then `why` the run stops. No word of the reply is repeated. */
 function unreadReason(index: readonly JudgeIndexEntry[], read: ReadonlyArray<JudgeVerdict | UnreadVerdict>, why: string): string {
@@ -106,7 +106,7 @@ function readPlanningReplies(state: PipelineState, routing: PlanningRequest, pla
   });
   if (verdicts.every((verdict) => verdict !== null)) return { verdicts };
   const count = (plan.retry?.count ?? 0) + 1;
-  if (count > REVIEW_REPLY_RETRIES) return stopUnread(state, unreadReason(index, read, plan.first_readings ? NOT_READ_TWICE : NOT_JUDGED));
+  if (count > REVIEW_REPLY_RETRIES) return stopUnread(state, unreadReason(index, read, plan.confirming ? NOT_CONFIRMED : NOT_JUDGED));
   return askAgain(state, { ...plan, retry: { count, verdicts } }, slots, config);
 }
 

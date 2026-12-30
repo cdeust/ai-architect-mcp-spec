@@ -196,9 +196,7 @@ const AC1_SPAN: SourceSpan = { section: "acceptance_criteria", span: "- AC-001: 
 const AC2_SPAN: SourceSpan = { section: "acceptance_criteria", span: AC2 };
 const AC2_REVISED_SPAN: SourceSpan = { section: "acceptance_criteria", span: AC2_REVISED };
 const AC3_SPAN: SourceSpan = { section: "acceptance_criteria", span: "- AC-003: Report the stop on standard output (FR-002)." };
-/** Spans a round records as accepted: each for the claim it names. */
-const acceptedFor = (...spans: SourceSpan[]) => spans.map((entry) => ({ ...entry, claims: [/(?:FR|AC)-\d+/.exec(entry.span)![0]] }));
-const FROZEN_EXCEPT_AC2 = acceptedFor(FR1_SPAN, FR2_SPAN, AC1_SPAN, AC3_SPAN);
+const FROZEN_EXCEPT_AC2: SourceSpan[] = [FR1_SPAN, FR2_SPAN, AC1_SPAN, AC3_SPAN];
 
 const FINDING: ReviewFinding = {
   subject: "AC-002",
@@ -526,7 +524,7 @@ describe("a review with several findings", () => {
     const at = asked(both);
     // AC-001 cites FR-001, which is refused: it may have to follow it, so it is not frozen.
     expect(at.state.define_revision!.rounds[0]).toEqual({
-      reviewed_sha256: at.reviewed_sha256, findings: [FR_FINDING, FINDING], frozen: acceptedFor(FR2_SPAN, AC3_SPAN),
+      reviewed_sha256: at.reviewed_sha256, findings: [FR_FINDING, FINDING], frozen: [FR2_SPAN, AC3_SPAN],
     });
     expect(at.action.header).toBe("Review finding 1 of 2: FR-001 FAIL");
     expect(openFinding(at.state)).toEqual({ round: at.state.define_revision!.rounds[0], index: 0 });
@@ -681,10 +679,13 @@ describe("the revision of a refused Define", () => {
       expect(judging.invocations.map(({ invocation_id }) => invocation_id))
         .toEqual([`self_check_judge_0000_${documents[index]}`, `self_check_judge_0001_${documents[index]}`]);
     }
+    // The refusal of the first document was confirmed by a second reading of it.
+    const confirmed = at.actions.filter(isJudgeBatch).map(batch)[1]!;
+    expect(confirmed.batch_id).toBe(`${first.batch_id}_reading_2`);
     const judges = end.state.model_receipts!.filter(({ invocation_id }) => invocation_id.startsWith("self_check_judge_"));
     expect(judges.map(({ invocation_id, model }) => [invocation_id, model])).toEqual(
-      [...first.invocations, ...second.invocations].map(({ invocation_id }) => [invocation_id, reviewer.model]));
-    expect(new Set(judges.map(({ session_id }) => session_id)).size).toBe(4);
+      [...first.invocations, ...confirmed.invocations, ...second.invocations].map(({ invocation_id }) => [invocation_id, reviewer.model]));
+    expect(new Set(judges.map(({ session_id }) => session_id)).size).toBe(5);
   });
 
   it("names another judge batch when a review is asked again of the same words, which an operator's answer allows", () => {
@@ -740,7 +741,7 @@ describe("the revision of a refused Define", () => {
     expect(again.state.define_revision!.rounds).toEqual([
       { reviewed_sha256: at.reviewed_sha256, frozen: FROZEN_EXCEPT_AC2,
         findings: [{ ...FINDING, resolution: { by: "operator", clarification: 4 } }] },
-      { reviewed_sha256, frozen: acceptedFor(FR1_SPAN, FR2_SPAN, AC2_REVISED_SPAN), findings: [refused, refusedToo] },
+      { reviewed_sha256, frozen: [FR1_SPAN, FR2_SPAN, AC2_REVISED_SPAN], findings: [refused, refusedToo] },
     ]);
     expect(again.action).toMatchObject({
       header: "Review finding 1 of 2: AC-001 FAIL", question_id: findingQuestionId(run_id, reviewed_sha256, refused),
@@ -1373,7 +1374,7 @@ describe("the review a round records", () => {
         { reviewer: "genius:popper, claude-haiku-5", verdict: "INCONCLUSIVE", reason: "Which commit?" },
       ] }],
       // AC-001 cites FR-001 and may have to follow it.
-      frozen: acceptedFor(FR2_SPAN, AC2_SPAN, AC3_SPAN),
+      frozen: [FR2_SPAN, AC2_SPAN, AC3_SPAN],
     });
     expect(afterReport(split).action).toMatchObject({ header: "Review finding 1 of 1: FR-001 PASS, INCONCLUSIVE" });
 
@@ -1383,7 +1384,7 @@ describe("the review a round records", () => {
     const round = withReviewRound(twice).state.define_revision!.rounds[0]!;
     expect(round.findings.map(({ subject, verdicts }) => [subject, verdicts.map(({ verdict }) => verdict)]))
       .toEqual([["AC-002", ["FAIL", "PASS"]], ["AC-003", ["PASS", "FAIL", "FAIL"]]]);
-    expect(round.frozen).toEqual(acceptedFor(FR1_SPAN, FR2_SPAN, AC1_SPAN));
+    expect(round.frozen).toEqual([FR1_SPAN, FR2_SPAN, AC1_SPAN]);
     const first = afterReport(twice);
     expect(first.action).toMatchObject({ header: "Review finding 1 of 2: AC-002 FAIL, PASS" });
     if (first.action.kind !== "ask_user") throw new Error("Expected the first question");
@@ -1403,7 +1404,7 @@ describe("the review a round records", () => {
     const acceptance_criteria = [kept, refused, AC3_SPAN.span].join("\n");
     const state = gate([...passedAll(["AC-002"]), FAILED], {}, true, { ...FIRST, acceptance_criteria });
     const round = withReviewRound(state).state.define_revision!.rounds[0]!;
-    expect(round.frozen).toContainEqual({ section: "acceptance_criteria", span: kept, claims: ["AC-001"] });
+    expect(round.frozen).toContainEqual({ section: "acceptance_criteria", span: kept });
     expect(round.findings).toHaveLength(1);
     expect(round.findings[0]).toMatchObject({
       subject: "AC-002", spans: [{ section: "acceptance_criteria", span: refused }],
@@ -1414,7 +1415,7 @@ describe("the review a round records", () => {
     const criteria = FIRST.acceptance_criteria!.replace("standard output (FR-002)", "standard output (FR-001, FR-002)");
     const state = gate([...passedAll(["FR-001"]), { claim_id: "FR-001", verdict: "FAIL" }], {}, true, { ...FIRST, acceptance_criteria: criteria });
     // AC-001 cites FR-001 alone and AC-003 cites it with FR-002: both may follow it. AC-002 cites FR-002 alone.
-    expect(withReviewRound(state).state.define_revision!.rounds[0]!.frozen).toEqual(acceptedFor(FR2_SPAN, AC2_SPAN));
+    expect(withReviewRound(state).state.define_revision!.rounds[0]!.frozen).toEqual([FR2_SPAN, AC2_SPAN]);
   });
 
   it("names a judge without a model by its identity, and gives no text to a claim the document does not hold", () => {

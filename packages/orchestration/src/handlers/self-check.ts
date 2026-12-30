@@ -52,7 +52,7 @@ import {
   dispatchVerify, gatherSections, missingPanelRoute, pendingVerification, planJudges, planPanelBudget, verifyIds,
 } from "./self-check-dispatch.js";
 import { readJudgeReplies, resumeJudges } from "./self-check-replies.js";
-import { askSecondReading } from "./second-reading.js";
+import { confirmRefusals } from "./refusal-confirmation.js";
 import type { PlanReceipt } from "../types/plan-review.js";
 
 /**
@@ -275,6 +275,20 @@ function handleSelfCheckPhaseA(
 }
 
 /**
+ * Surface plan-mismatch diagnostics into state.errors so they're observable
+ * to operators and tests. The caveats carry the mismatchKind
+ * ("ordering_regression" | "content_mutation"); without this append, the
+ * diagnostic was buried inside synthetic INCONCLUSIVE JudgeVerdict objects
+ * that consensus() does not propagate to the typed `done.verification`
+ * surface (cross-audit MED-19, Phase 3+4 follow-up, 2026-04).
+ */
+function withMismatchErrors(state: PipelineState, verdicts: readonly JudgeVerdict[]): PipelineState {
+  const kinds = new Set(verdicts.flatMap(({ caveats }) => caveats.filter((caveat) => caveat.startsWith("mismatch_kind:"))));
+  // A protocol-level diagnostic, not a section validator: "structural".
+  return [...kinds].reduce((after, kind) => appendError(after, `[self_check] plan mismatch detected — ${kind}`, "structural"), state);
+}
+
+/**
  * Phase B — verdicts came back. Use the snapshot persisted in Phase A
  * rather than re-deriving so Phase B is immune to any state mutation
  * between phases (and to non-determinism in plan generation).
@@ -311,38 +325,17 @@ function handleSelfCheckPhaseB(
   // panel entirely (Phase A): their rule-tier verdicts join the judge-parsed
   // subjective verdicts in `judge_verdicts` below.
 
-  // Surface plan-mismatch diagnostics into state.errors so they're
-  // observable to operators and tests. The caveats carry the mismatchKind
-  // ("ordering_regression" | "content_mutation"); without this append, the
-  // diagnostic was buried inside synthetic INCONCLUSIVE JudgeVerdict objects
-  // that consensus() does not propagate to the typed `done.verification`
-  // surface (cross-audit MED-19, Phase 3+4 follow-up, 2026-04).
-  let stateAfter: PipelineState = { ...state, verification_plan: null };
-  const mismatchSeen = new Set<string>();
-  for (const v of verdicts) {
-    for (const caveat of v.caveats) {
-      if (caveat.startsWith("mismatch_kind:") && !mismatchSeen.has(caveat)) {
-        mismatchSeen.add(caveat);
-        stateAfter = appendError(
-          stateAfter,
-          `[self_check] plan mismatch detected — ${caveat}`,
-          "structural", // protocol-level diagnostic — not a section validator
-        );
-      }
-    }
-  }
-
   // The claims that went to judges, with their types: what the orchestrator
   // needs to hand one observation per judge verdict to the reliability
   // store (#121). The other paths to finalize() carry no judge verdict.
   const judgedClaims = plan.judge_requests.map((request) => request.claim);
-  const review = finalize(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
-  const { pending_completion } = review.state;
-  // The review as it would be concluded says which claims it refuses: one it refuses against the review before is read again first.
-  const again = askSecondReading(state, snapshot, requests, config, verdicts, pending_completion.verification);
-  if (again) return again;
-  const { first_readings } = snapshot;
-  return first_readings ? { ...review, state: { ...review.state, pending_completion: { ...pending_completion, first_readings } } } : review;
+  const review = finalize(withMismatchErrors({ ...state, verification_plan: null }, verdicts), [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
+  // The review as it would be concluded says which claims it refuses, and a refusal takes two readings.
+  const confirmed = confirmRefusals(state, snapshot, requests, config, verdicts, review.state.pending_completion.verification);
+  if ("action" in confirmed) return confirmed;
+  const { readings } = confirmed;
+  return readings.length === 0 ? review
+    : { ...review, state: { ...review.state, pending_completion: { ...review.state.pending_completion, refusal_readings: readings } } };
 }
 
 export const handleSelfCheck: StepHandler = ({ state, result, receipts }) => {

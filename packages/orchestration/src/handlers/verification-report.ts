@@ -144,19 +144,20 @@ function verdictCells(v: JudgeVerdict): string {
 }
 
 /**
- * Both readings of each claim this review read twice (second-reading.ts),
- * claim by claim, each with its reason; nothing for a review that read each
- * claim once.
+ * Every reading of each claim the first reading of this review refused
+ * (refusal-confirmation.ts), claim by claim, each with its reason; nothing
+ * for a review whose first reading refused no claim.
  */
-function renderReadings({ first_readings = [], verification }: NonNullable<PipelineState["pending_completion"]>): string[] {
-  if (first_readings.length === 0) return [];
-  const rows = [...new Set(first_readings.map(({ claim_id }) => claim_id))].flatMap((claim) =>
-    [first_readings, verification!.judge_verdicts!].flatMap((reading, at) => reading.filter(({ claim_id }) => claim_id === claim)
-      .map((v) => `| ${escapeTableCell(claim)} | ${at + 1} | ${verdictCells(v)}`)));
+function renderReadings({ refusal_readings = [] }: NonNullable<PipelineState["pending_completion"]>): string[] {
+  if (refusal_readings.length === 0) return [];
+  const claims = [...new Set(refusal_readings.flat().map(({ claim_id }) => claim_id))];
+  const rows = claims.flatMap((claim) => refusal_readings.flatMap((reading, at) =>
+    reading.filter(({ claim_id }) => claim_id === claim).map((v) => `| ${escapeTableCell(claim)} | ${at + 1} | ${verdictCells(v)}`)));
   return [
-    "## Claims Read Twice", "",
-    "The review before accepted these claims word for word, and the first reading of this review refused them. " +
-      "Their judges were asked again on this document, without being told of either. The second reading decides.",
+    "## Refused Claims Read Again", "",
+    "The first reading of this review refused these claims. Their judges were asked again on the same document, without being told " +
+      "of it, until two readings agreed. A claim that two readings refuse is refused; one that two readings accept is accepted. " +
+      "The verdicts of the last reading are those of the review.",
     "", "| Claim ID | Reading | Judge | Model | Verdict | Confidence | Rationale |", "|---|---|---|---|---|---|---|", ...rows, "",
   ];
 }
@@ -307,12 +308,8 @@ function renderPlanReview(state: PipelineState): string[] {
  * the report precedes its questions.
  *
  * A claim the review before had accepted, and which this review refuses,
- * is named: its text was kept. That does not say why it is refused now. What
- * changed around it may be the reason, or nothing is: the judges of FR-008
- * and AC-015 in architect-os run 52637433064 gave reasons on files that the
- * accepted request states, as two reviews of the same words had accepted. So
- * a claim that kept every word is read twice before it is refused
- * (second-reading.ts), and the report of its document gives both readings.
+ * is named: its text was kept, and two readings of this document refused it
+ * (refusal-confirmation.ts), so what changed around it is where to look.
  *
  * A finding of a judge is named by its claim. A finding of the scope review
  * is named by its message, which holds its axis and its citations: two

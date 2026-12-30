@@ -60,8 +60,8 @@ export interface VerifyIds {
 const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
 
 /**
- * The ids of the judge batch of the document a run holds, in its first or its
- * second reading (second-reading.ts), asked again `retries` times.
+ * The ids of the judge batch of the document a run holds, in its reading of
+ * that rank (refusal-confirmation.ts), asked again `retries` times.
  *
  * A planning run may judge more than one document (a Define drafted again
  * after a refused review, handlers/define-findings.ts): its ids end with the
@@ -70,8 +70,8 @@ const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" 
  * Plan end with the digest of their inputs. A reply to the batch of one
  * document is then never read as the verdicts of another (step() sets a reply
  * to another batch aside), and the run's ledger names, by invocation, which
- * sessions judged which document. A second reading says so, and a retry adds
- * its rank, as the scope review's does: the ledger holds one entry per id, and
+ * sessions judged which document. A reading after the first and a retry each
+ * add their rank, as the scope review's does: the ledger holds one entry per id, and
  * a host never runs again a batch it answered. The number of refused reviews
  * is in the digest because the same text may be judged again: when the
  * operator answers a finding that refuses no text, the next Define may keep
@@ -79,7 +79,7 @@ const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" 
  * reviewed with the same answers). Any other run judges one document, once,
  * and keeps the plain ids.
  */
-export function verifyIds(state: PipelineState, retries = 0, reading: 1 | 2 = 1): VerifyIds {
+export function verifyIds(state: PipelineState, retries = 0, reading = 1): VerifyIds {
   if (!state.planning_request) return PLAIN_IDS;
   const refusals = state.define_revision?.rounds.length;
   const document = createHash("sha256")
@@ -89,8 +89,8 @@ export function verifyIds(state: PipelineState, retries = 0, reading: 1 | 2 = 1)
 }
 
 /** The ids of the batch a plan describes: which reading it is of, and which retry of that reading. */
-export function planIds(state: PipelineState, { retry, first_readings }: Pick<VerificationPlanSnapshot, "retry" | "first_readings">): VerifyIds {
-  return verifyIds(state, retry?.count, first_readings ? 2 : 1);
+export function planIds(state: PipelineState, { retry, confirming }: Pick<VerificationPlanSnapshot, "retry" | "confirming">): VerifyIds {
+  return verifyIds(state, retry?.count, (confirming?.readings.length ?? 0) + 1);
 }
 
 /** The judge batch the run awaits a reply to, when it is one of the document it holds. */
@@ -141,7 +141,7 @@ export function verifyAction(
 
 /**
  * The invocations of the batch `plan` names: every slot of the panel, or
- * those its retry or its second reading asks again.
+ * those its retry or its confirmation of a refusal asks again.
  *
  * postcondition: in a planning run, no action of the batch exceeds one model
  *                action (MODEL_ACTION_MAX_CHARS) by the claims it groups: a

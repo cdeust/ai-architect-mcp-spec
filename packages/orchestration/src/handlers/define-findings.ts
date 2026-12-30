@@ -30,9 +30,9 @@ import { reusableDefinePrefix } from "../define-reuse.js";
 import type { AskUserAction, UserAnswer } from "../types/actions.js";
 import type { ClarificationTurn, PipelineState } from "../types/state.js";
 import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS, MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
-import type { AcceptedSpan, ReviewFinding, ReviewRound, SourceSpan } from "../types/state/define-revision.js";
+import type { ReviewFinding, ReviewRound, SourceSpan } from "../types/state/define-revision.js";
 import { matchOfferedOption } from "./match-offered-option.js";
-import { refusedClaims } from "./second-reading.js";
+import { refusedClaims } from "./verification-policy.js";
 import { VERIFICATION_REPORT_FILENAME } from "./verification-report.js";
 
 export const DEFINE_FINDING_PREFIX = "define_finding_";
@@ -85,10 +85,11 @@ function uniqueSourceSpans(spans: readonly SourceSpan[]): SourceSpan[] {
 }
 
 /**
- * The claims the policy flags in the saved review, in the policy's order,
- * each with its text, its verbatim source spans, and every verdict that
- * decides it. The policy is the one that refuses the Define: nothing else
- * decides what is asked.
+ * The claims the policy flags in the saved review, in the policy's order
+ * (blocking verdicts, then the cross-model disagreements it asks about),
+ * each with its text, its verbatim source spans, and every verdict of the
+ * reading that settled its refusal (refusal-confirmation.ts). The policy is
+ * the one that refuses the Define: nothing else decides what is asked.
  *
  * precondition: the Define was judged in full (projectJudgedDefine): the
  *               run holds its verification and a verdict for every claim.
@@ -153,11 +154,11 @@ function scopeRoundFindings(state: PipelineState, allSpans: readonly ClaimSpan[]
  * claim that no finding refuses, except a criterion that cites a refused
  * requirement, which may have to follow it (`requirement_ids`, the relation
  * the Define handoff itself carries), and excluding any span that is itself
- * refused by a finding. Each says which accepted claims it was read for.
+ * refused by a finding.
  *
  * precondition: as judgedFindings.
  */
-function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[], allSpans: readonly ClaimSpan[]): AcceptedSpan[] {
+function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[], allSpans: readonly ClaimSpan[]): SourceSpan[] {
   const refused = new Set(findings.flatMap(({ claims }) => claims));
   const refusedSpanKeys = new Set(findings.flatMap(({ spans }) => spans.map(({ section, span }) => `${section}\0${span}`)));
   const following = new Set(projectDefineDocument(documentSections(state.sections)).acceptance
@@ -165,15 +166,9 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
     .map(({ id }) => id));
   const judged = new Set(state.pending_completion!.verification!.judge_verdicts!.map(({ claim_id }) => claim_id));
   const accepted = new Set([...judged].filter((claim) => !refused.has(claim) && !following.has(claim)));
-  const kept = new Map<string, AcceptedSpan & { claims: string[] }>();
-  for (const { claim_id, section_type: section, span } of allSpans) {
-    const key = `${section}\0${span}`;
-    if (!accepted.has(claim_id) || refusedSpanKeys.has(key)) continue;
-    const entry = kept.get(key) ?? { section, span, claims: [] };
-    entry.claims.push(claim_id);
-    kept.set(key, entry);
-  }
-  return [...kept.values()];
+  return uniqueSourceSpans(allSpans
+    .filter(({ claim_id, section_type, span }) => accepted.has(claim_id) && !refusedSpanKeys.has(`${section_type}\0${span}`))
+    .map(({ section_type, span }) => ({ section: section_type, span })));
 }
 
 /** Whether a refused review opens a revision: always for an operator to decide, HOSTED_REVISIONS times for a hosted Define. */

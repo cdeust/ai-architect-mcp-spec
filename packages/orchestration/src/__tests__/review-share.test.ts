@@ -7,17 +7,16 @@
  * then its review refused it as prompt_too_large, after every paid step.
  */
 import { createHash } from "node:crypto";
-import { claimIdsInJudgePrompt, extractClaimSpansFromDocument } from "@prd-gen/verification";
+import { claimIdsInJudgePrompt } from "@prd-gen/verification";
 import { describe, expect, it } from "vitest";
 import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, plannedSections, SectionStatusSchema, step, type NextAction, type PipelineState, type SectionStatus } from "../index.js";
 import { planJudges } from "../handlers/self-check-dispatch.js";
-import { documentSections } from "../section-plan.js";
 import { CLAIM_PROBES, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { largestActionChars, MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
-import { batches, DOCUMENT, drive, hostedState, JUDGES, pass } from "./hosted-define-fixture.js";
+import { batches, DOCUMENT, DRAFT, drive, hostedState, isBatch, JUDGES, pass } from "./hosted-define-fixture.js";
 import { FEATURE, mostThat, planning, refused, revising } from "./planning-share-fixture.js";
 
 /** A request that takes what an action may hold more than a reply: what it leaves is less than a reply, so the actions alone bound the sections. */
@@ -136,19 +135,14 @@ describe("sectionShare", () => {
   });
 });
 
-/** The size of the action that asks the judge of `claim` about it alone, under the longest ids: the retry of its second reading. */
+/** The size of the action that asks the judge of `claim` about it alone, under the longest ids: the retry of its third reading. */
 function reviewed(state: PipelineState, criteria: string, claim: string) {
   const sections = state.sections.map((section) => ({ ...section, status: "passed" as const, content: section.content ?? criteria }));
-  const frozen = extractClaimSpansFromDocument(documentSections(sections)).filter(({ claim_id }) => claim_id === claim)
-    .map(({ section_type, span }) => ({ section: section_type, span, claims: [claim] }));
-  let at = step({ state: {
-    ...state, sections, semantic_review_requested: undefined, current_step: "self_check",
-    define_revision: { rounds: [{ reviewed_sha256: "a".repeat(64), findings: [], frozen }] },
-  } });
+  let at = step({ state: { ...state, sections, semantic_review_requested: undefined, current_step: "self_check" } });
   const document = asks(at.action).batch_id;
   let sessions = 0;
-  // Its judge refuses the claim, then says nothing of it when it is asked to read it again.
-  for (const verdict of ["FAIL", undefined]) {
+  // Its judge refuses the claim, accepts it when it is asked again, then says nothing of it in the reading that decides.
+  for (const verdict of ["FAIL", "PASS", undefined]) {
     const { batch_id, invocations } = asks(at.action);
     at = step({ state: at.state, dispatched: at.action, result: {
       kind: "subagent_batch_result", batch_id,
@@ -159,7 +153,7 @@ function reviewed(state: PipelineState, criteria: string, claim: string) {
       })),
     } });
   }
-  expect(asks(at.action).batch_id).toBe(document + "_reading_2_retry_1");
+  expect(asks(at.action).batch_id).toBe(document + "_reading_3_retry_1");
   return JSON.stringify(at.action).length;
 }
 
@@ -430,21 +424,33 @@ describe("a hosted Define whose observations leave no room", () => {
   });
 
   it("has room for all that follows its first draft, when it passes with the most matches it can hold", () => {
-    // Two revisions, then a second reading whose first reply cannot be read: the longest actions of a run.
-    const run = (matches: number) => {
+    // Two revisions, then a third reading whose first reply cannot be read: the longest actions of a run.
+    const run = (matches: number, stop?: (action: NextAction) => boolean) => {
       let revision = 0;
+      const readings = new Map<number, number>();
       return drive(hostedState({ define_grounding_v1: symbols(matches) }), {
         draft: (section, _state, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>")
           ? DOCUMENT.acceptance_criteria!.replace("any publication", `any publication, attempt ${++revision}`) : undefined,
-        judge: ({ prompt }, batch) => batch === 3 ? "?" : JSON.stringify(claimIdsInJudgePrompt(prompt).map((claim) =>
-          claim === ["AC-002", "AC-002", "AC-001"][batch] ? { ...pass(claim), verdict: "FAIL" } : pass(claim))),
-      });
+        judge: ({ prompt }) => {
+          const asked = claimIdsInJudgePrompt(prompt);
+          if (!asked.includes("AC-002")) return JSON.stringify(asked.map(pass));
+          const reading = (readings.get(revision) ?? 0) + 1;
+          readings.set(revision, reading);
+          if (revision === 2 && reading === 3) return "?";
+          // The first two documents are refused by two readings, the last by its first reading alone.
+          const refused = revision < 2 ? reading <= 2 : reading === 1;
+          return JSON.stringify(asked.map((claim) => claim === "AC-002" && refused ? { ...pass(claim), verdict: "FAIL" } : pass(claim)));
+        },
+      }, stop);
     };
     const passes = ({ action }: ReturnType<typeof run>) => action.kind === "done" && action.outcome.status === "passed";
-    const most = mostThat((matches) => passes(run(matches)));
-    const { actions } = run(most);
-    expect(batches(actions, JUDGES).at(-1)!.batch_id).toMatch(/_reading_2_retry_1$/);
-    const largest = Math.max(...batches(actions, "").map(largestActionChars));
+    // Only a run that starts can pass, and starting costs far less than a whole run: the search is on the starts.
+    let most = mostThat((matches) => run(matches, isBatch(DRAFT)).action.kind !== "failed");
+    let last = run(most);
+    while (most > 0 && !passes(last)) last = run(--most);
+    expect(passes(last)).toBe(true);
+    expect(batches(last.actions, JUDGES).at(-1)!.batch_id).toMatch(/_reading_3_retry_1$/);
+    const largest = Math.max(...batches(last.actions, "").map(largestActionChars));
     expect(largest).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
     // The packet, and nothing smaller, is what stopped it there.
     expect(largest).toBeGreaterThan(0.98 * MODEL_ACTION_MAX_CHARS);
