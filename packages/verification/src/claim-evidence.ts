@@ -1,5 +1,5 @@
 /**
- * What a judge is shown of a claim: all that the document says of it, whole.
+ * What a judge is shown of a claim: the section or the item that states it, whole.
  *
  * A claim made by a word (a security term, a pattern, a target, a total) is
  * judged on the section that holds the word. A claim that is an item (a
