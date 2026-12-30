@@ -34,3 +34,18 @@ it("reads any other phrase as a stem, in any case", () => {
   expect(matchCount("Rows are ANONYMIZED.", ["maskingSignals"])).toBe(1);
   expect(matchCount("Rows are kept.", ["maskingSignals"])).toBe(0);
 });
+
+it("puts a text in lower case once for all the phrases it looks for: a copy for each is what a long section paid for", () => {
+  const text = "Nothing of the kind is named here.";
+  /** How many times `read` puts the text it is given in lower case. */
+  const copies = (read: (content: string) => void) => {
+    let count = 0;
+    const counted = Object.assign(new String(text), { toLowerCase: () => (count += 1, text.toLowerCase()) });
+    read(counted as unknown as string);
+    return count;
+  };
+  expect(copies((content) => matchCount(content, ["maskingSignals", "cryptoSignals"]))).toBe(1);
+  expect(copies((content) => matchesAny(content, ["maskingSignals", "cryptoSignals"]))).toBe(1);
+  expect(copies((content) => hasExplicitOptOut(content, ["cryptoTopic", "injectionTopic"]))).toBe(1);
+  expect(copies((content) => findAbsenceViolation(content, ["mask", "redact", "aes"], 1, "secure_communication", "technical_specification", "m"))).toBe(1);
+});
