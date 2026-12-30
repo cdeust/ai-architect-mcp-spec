@@ -3,8 +3,7 @@
  * docs/diagrams/spec-hero.json: a specification whose requirements disagree,
  * and what the verifier says of it. What a step quotes stands in README.md,
  * word for word, and scripts/portable-distribution.test.mjs holds README.md to
- * what the packaged verifier answers. The frame is the one the banners of the
- * three repositories share (banner-kit.mjs).
+ * what the packaged verifier answers. The frame is in banner-kit.mjs.
  */
 
 import { bannerView } from "./banner-kit.mjs";

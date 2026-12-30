@@ -2,21 +2,16 @@
  * banner-kit.mjs — the frame of the banner of README.md, the one view read on
  * a computer: a claim, then its steps from left to right, one card each.
  *
- * architect-os, ai-architect-mcp-spec and ai-architect-mcp-codebase open on a
- * banner of this same frame, so that the three pages read as one family. No
- * repository reads another: each states the frame in its own source, and its
- * tests hold the numbers. The two others are architect-os
- * features/support/banner-kit.ts and ai-architect-mcp-codebase
- * scripts/diagram_frame.py; a change here is made in the three.
+ * The test of hero-view.mjs holds the numbers of the frame a second time.
  *
- * Why these numbers, measured in Chrome on the three pages on 30 December 2026:
+ * Why these numbers, measured in Chrome on the page of GitHub on 30 December 2026:
  * - 838 wide: the column of a README in windows of 1280, 1440 and 1920 px, so
  *   one unit is one pixel. GitHub shrinks a wider picture and never enlarges a
  *   narrower one.
  * - 340 high: in a window of 720 px, a reader who has scrolled to the title
- *   still has it, the banner and two lines of text after it. The bar of the
- *   README takes 49 px, and the banner that starts lowest, 259 px under the top
- *   of the title, is architect-os's: 49 + 259 + 340 + 16 + 2 × 24 = 712.
+ *   still has it, the banner and six lines of text after it. The bar of the
+ *   README takes 49 px, an estimate, and the banner starts 171 px under the top
+ *   of the title: 49 + 171 + 340 + 16 + 6 × 24 = 720.
  * - 16 for the smallest text: the size of the text of the README around it.
  */
 

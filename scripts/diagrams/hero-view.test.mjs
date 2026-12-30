@@ -22,22 +22,22 @@ function frameOf(svg) {
   const cards = [...svg.matchAll(/<rect x="([\d.]+)" y="(\d+)" width="([\d.]+)" height="(\d+)" rx="(\d+)" [^>]*stroke=/g)].map(([, ...box]) => box.map(Number));
   return { view, width: Number(width), height: Number(height), type, title, cards };
 }
-/** The frame of architect-os features/support/banner-kit.ts and ai-architect-mcp-codebase scripts/diagram_frame.py, with three cards. */
-const COMMON = {
+/** The frame of the banner, with three cards. */
+const FRAME = {
   view: "0 0 838 340", width: 838, height: 340, title: [21, 76],
   type: { label: 16, "diagram-title": 38, "section-title": 20, "brick-name": 16, badge: 16, "brick-text": 16, legend: 16 },
   cards: [[21, 112, 252, 206, 14], [293, 112, 252, 206, 14], [565, 112, 252, 206, 14]],
 };
 
-describe("the frame the banners of the three repositories share", () => {
+describe("the frame of the banner", () => {
   const svg = REPO.read(HERO_VIEW_PATH);
 
   it("is the frame of the committed banner, and no other size passes for it", () => {
-    expect(frameOf(svg)).toEqual(COMMON);
+    expect(frameOf(svg)).toEqual(FRAME);
     for (const [from, to] of [['width="838" height="340"', 'width="720" height="340"'], ['width="838" height="340"', 'width="838" height="360"'], ['viewBox="0 0 838 340"', 'viewBox="0 0 838 1111"']]) {
       const other = svg.replace(from, to);
       expect(other).not.toBe(svg);
-      expect(frameOf(other)).not.toEqual(COMMON);
+      expect(frameOf(other)).not.toEqual(FRAME);
     }
   });
 
