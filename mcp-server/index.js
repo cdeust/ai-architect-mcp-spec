@@ -46804,33 +46804,35 @@ function phrases(...ids) {
   }
   return out;
 }
-function* mentions2(content, phrase) {
-  const term2 = securityTerm(phrase);
-  if (term2) {
-    for (const { index: index2 } of content.matchAll(term2))
-      yield index2;
-    return;
-  }
+function readLexicon(content) {
   const lowered = content.toLowerCase();
-  for (let at = lowered.indexOf(phrase); at !== -1; at = lowered.indexOf(phrase, at + phrase.length))
-    yield at;
+  function* mentions2(phrase) {
+    const term2 = securityTerm(phrase);
+    if (term2) {
+      for (const { index: index2 } of content.matchAll(term2))
+        yield index2;
+      return;
+    }
+    for (let at = lowered.indexOf(phrase); at !== -1; at = lowered.indexOf(phrase, at + phrase.length))
+      yield at;
+  }
+  return { lowered, mentions: mentions2, holds: (phrase) => !mentions2(phrase).next().done };
 }
-var mentioned = (content, phrase) => !mentions2(content, phrase).next().done;
 function matchCount(content, ids) {
-  return phrases(...ids).filter((p) => mentioned(content, p)).length;
+  return phrases(...ids).filter(readLexicon(content).holds).length;
 }
 function matchesAny(content, ids) {
-  return phrases(...ids).some((p) => mentioned(content, p));
+  return phrases(...ids).some(readLexicon(content).holds);
 }
 var OPT_OUT_WINDOW = 240;
 function hasExplicitOptOut(content, topicIds) {
   if (topicIds.length === 0)
     return false;
-  const lowered = content.toLowerCase();
+  const { lowered, mentions: mentions2 } = readLexicon(content);
   const topicPhrases = phrases(...topicIds);
   const optOutPhrases = phrases("optOut");
   for (const topic of topicPhrases) {
-    for (const idx of mentions2(content, topic)) {
+    for (const idx of mentions2(topic)) {
       const start = Math.max(0, idx - OPT_OUT_WINDOW);
       const end = Math.min(lowered.length, idx + topic.length + OPT_OUT_WINDOW);
       const window = lowered.substring(start, end);
@@ -46863,7 +46865,7 @@ function findPatternViolations(pattern, content, rule, sectionType, message) {
   }));
 }
 function findAbsenceViolation(content, signals, threshold, rule, sectionType, message) {
-  const signalCount = signals.filter((s) => mentioned(content, s)).length;
+  const signalCount = signals.filter(readLexicon(content).holds).length;
   if (signalCount < threshold) {
     return [makeAdvisoryViolation(rule, sectionType, message)];
   }
