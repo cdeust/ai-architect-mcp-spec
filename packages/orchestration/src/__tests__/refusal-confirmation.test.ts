@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { PipelineStateSchema, readDefineHandoff, step, type NextAction, type PipelineState } from "../index.js";
 import { planJudges } from "../handlers/self-check-dispatch.js";
 import {
-  answer, batches, DOCUMENT, DRAFT, drive, hostedState, isBatch, JUDGES, panel_reviewer, pass, passing, reviewer,
+  answer, batches, DOCUMENT, DRAFT, drive, hostedState, JUDGES, panel_reviewer, pass, passing, reviewer,
   type Batch, type HostScript, type Invocation,
 } from "./hosted-define-fixture.js";
 import { selfCheckState } from "./verify-budget-fixture.js";

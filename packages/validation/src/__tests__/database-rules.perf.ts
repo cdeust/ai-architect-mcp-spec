@@ -14,7 +14,7 @@ for (const [label, rule, text] of [
   ["comments never closed in tables", checkFKReferencesExist, of((i) => `CREATE TABLE t${i} (a int) /* a`)],
   ["declarations without a mark", checkNoOrphanDDL, of((i) => `CREATE TABLE t${i} (a int)`)],
   ["comments closed before one never closed", checkNoOrphanDDL, of((i) => `CREATE TABLE t${i} (a int /* b */) /* a`)],
-  ["declarations in a string of another", checkNoOrphanDDL, of((i) => (i ? "CREATE TYPE x AS (a int)" : "CREATE TABLE t (a text DEFAULT \"").replace("\n", " "))],
+  ["declarations in a string of another", checkNoOrphanDDL, (n: number) => `CREATE TABLE t (a text DEFAULT "${"CREATE TYPE x AS (a int) ".repeat(n)}");`],
   ["one type among many tables", checkNoOrphanDDL, of((i) => (i ? `CREATE TABLE t${i} (a int);` : "CREATE TYPE s AS ENUM ('a');"))],
 ] as const) {
   it(`reads a growing schema without repeated scans (${label})`, () => {
