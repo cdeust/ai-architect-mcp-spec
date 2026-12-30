@@ -21,6 +21,11 @@ describe("the picture of the README", () => {
     });
   });
 
+  it("never ends a line between a number and the word it counts", () => {
+    const lines = textsOf(groupOf(REPO.read(HERO_VIEW_PATH), "hero-1")).slice(3);
+    expect(lines.filter((line) => line.endsWith("minutes."))).toEqual(["15 minutes.", "60 minutes."]);
+  });
+
   it("says in words what it draws", () => {
     const hero = { title: "Which?", steps: [{ title: "One", example: { says: [["A", "x."], ["B", "y."]] } }, { title: "Two", says: "Here." }] };
     expect(heroDescription(hero)).toBe("Which? One: A x. B y. Two: Here.");

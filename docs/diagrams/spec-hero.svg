@@ -35,11 +35,11 @@ label = 19 mono
 <text x="148" y="360" data-type-role="section-title" font-family="Georgia, Times New Roman, serif" font-size="32" font-weight="600" fill="#261d17">The specification</text>
 <rect x="146" y="378" width="526" height="128" rx="10" fill="#ffffff"/>
 <text x="162" y="408" data-type-role="legend" font-size="20" font-weight="600" fill="#261d17">FR-001</text>
-<text x="244.7" y="408" data-type-role="brick-text" font-size="20" fill="#4b4038">The password reset link expires after 15</text>
-<text x="244.7" y="435" data-type-role="brick-text" font-size="20" fill="#4b4038">minutes.</text>
+<text x="244.7" y="408" data-type-role="brick-text" font-size="20" fill="#4b4038">The password reset link expires after</text>
+<text x="244.7" y="435" data-type-role="brick-text" font-size="20" fill="#4b4038">15 minutes.</text>
 <text x="162" y="462" data-type-role="legend" font-size="20" font-weight="600" fill="#261d17">FR-003</text>
-<text x="244.7" y="462" data-type-role="brick-text" font-size="20" fill="#4b4038">The password reset link expires after 60</text>
-<text x="244.7" y="489" data-type-role="brick-text" font-size="20" fill="#4b4038">minutes.</text>
+<text x="244.7" y="462" data-type-role="brick-text" font-size="20" fill="#4b4038">The password reset link expires after</text>
+<text x="244.7" y="489" data-type-role="brick-text" font-size="20" fill="#4b4038">60 minutes.</text>
 </g>
 <g id="hero-2" role="group" aria-label="Step 2: Fixed rules, no model">
 <title>Step 2: Fixed rules, no model</title>

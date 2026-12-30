@@ -25,8 +25,10 @@ export function validateHero(hero, repo) {
   return errors;
 }
 
+/** The words of a sentence, a number kept with the word it counts: no line ends between "15" and "minutes". */
+const wordsOf = (says) => says.split(/(?<!\d) /);
 /** The words an example quotes, each beside the id it bears. */
-const quoted = ({ says }, where) => panel([terms(says, where, PANEL)]);
+const quoted = ({ says }, where) => panel([terms(says.map(([id, words]) => [id, wordsOf(words)]), where, PANEL)]);
 
 function stepCard({ by, tag, title, says, example }, number) {
   return card({

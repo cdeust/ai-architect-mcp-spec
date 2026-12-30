@@ -14,7 +14,7 @@ A coding agent builds what the specification says, including the line that contr
 
 - **Contradictions and gaps, by name.** Two numbers that disagree, a criterion without a test, a dependency that exists nowhere.
 - **No model in the check.** Fixed rules read your text on your machine. The same document gives the same findings.
-- **Your usual agent.** Claude Code, Codex, Gemini CLI, or any host that starts a local MCP server.
+- **Your usual agent.** Claude Code, Codex, Gemini CLI, or any other MCP host: an application that lets its agent call tools such as this one.
 - **Help to write it, too.** With its companion plugins, `/generate-prd` drafts a specification in Claude Code, and separate model sessions judge its claims.
 
 ## See it for real
@@ -51,7 +51,7 @@ Then ask Claude: *Check docs/my-spec.md with spec-verifier.* [Other hosts, and t
 
 ## Alone, or in a loop
 
-Spec works alone. It is also the part of [architect-os](https://github.com/cdeust/architect-os) that writes the specification and the plan. On 30 December 2026, one complete hosted run went from an intent to a merged pull request, with Claude, on a small change in architect-os itself. None has yet with OpenAI, or on a repository its owner does not own. [What ran, and what is open](docs/capabilities.md#the-pipeline)
+Spec works alone. It is also the part of [architect-os](https://github.com/cdeust/architect-os) that writes the specification and the plan. On 30 December 2026, one complete run, on GitHub's servers rather than a developer's machine, went from an intent to a merged pull request, with Claude, on a small change in architect-os itself. None has yet with OpenAI, or on a repository its owner does not own. [What ran, and what is open](docs/capabilities.md#the-pipeline)
 
 ## The main limit
 
