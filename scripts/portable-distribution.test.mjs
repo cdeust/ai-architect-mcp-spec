@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -276,5 +276,32 @@ test("the example of the README is what the packaged verifier answers", () => {
   assert.equal(violations.map(({ message }) => message).join("\n"), said);
 
   assert.ok(text(INSTALL).includes(`\nnode ai-architect-mcp-spec/mcp-server/index.js --profile verifier < ai-architect-mcp-spec/docs/examples/password-reset.jsonl\n`));
-  assert.ok(readme.includes(`\nclaude mcp add --scope user spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier\n`));
+});
+
+test("the README registers the verifier once and only after cloning succeeds", () => {
+  const block = /## Install\n[^]*?```bash\n([^]*?)\n```/.exec(text("README.md"))?.[1];
+  const clone = "git clone https://github.com/cdeust/ai-architect-mcp-spec.git";
+  const add = 'claude mcp add --scope user spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier';
+  // Only these two literal commands may enter the shell. Test the connector as printed.
+  assert.deepEqual(block?.split(/(?: && \\)?\n */), [clone, add]);
+  const folder = "/parent with spaces";
+  const script = [
+    "PATH=",
+    'PWD="$1"',
+    'clone_status="$2"',
+    'git() { printf "%s\\0" git "$@"; return "$clone_status"; }',
+    'claude() { printf "%s\\0" claude "$@"; }',
+    block,
+  ].join("\n");
+  for (const status of [1, 0]) {
+    const run = spawnSync("bash", ["--noprofile", "--norc", "-c", script, "install", folder, String(status)], {
+      encoding: "utf8", env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+    });
+    if (run.error) throw run.error;
+    const calls = clone.split(" ");
+    if (status === 0) calls.push("claude", "mcp", "add", "--scope", "user", "spec-verifier", "--", "node",
+      `${folder}/ai-architect-mcp-spec/mcp-server/index.js`, ...EXPECTED_ARGS);
+    assert.deepEqual(run.stdout.split("\0"), [...calls, ""]);
+    assert.equal(run.status, status, run.stderr);
+  }
 });

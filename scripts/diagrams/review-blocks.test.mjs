@@ -7,18 +7,35 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGES, beginOf, endOf } from "./doc-block.mjs";
 import { REPO, ROOT } from "./test-support.mjs";
 
-/** Directories that hold no page of this tree: Git's own, the dependencies, the other worktrees, the copies of the mutation run. */
-const ELSEWHERE = new Set([".git", "node_modules", "worktrees", ".stryker-tmp"]);
-const markdownFiles = (dir = "") => readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+function git(cwd, ...args) {
+  const { PATH, SystemRoot } = process.env;
+  return execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
+    cwd, encoding: "utf8", env: { PATH, SystemRoot, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+}
+
+// The gate materializes the commit without .git. Skip dependencies and the
+// output paths from .gitignore, keeping ordinary pages such as docs/worktrees/.
+const OUTPUT = new Set([".claude/worktrees", ".stryker-tmp", "coverage", "reports/mutation", ".prd-gen-runtime"]);
+const materializedPages = (root, dir = "") => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
   const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
-  if (entry.isDirectory()) return ELSEWHERE.has(entry.name) ? [] : markdownFiles(path);
+  if (entry.isDirectory()) return entry.name === "node_modules" || OUTPUT.has(path) ? [] : materializedPages(root, path);
   return entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
 });
+
+function markdownFiles(root = ROOT) {
+  // A linked worktree has a .git file. Never consult a containing checkout.
+  if (!lstatSync(join(root, ".git"), { throwIfNoEntry: false })) return materializedPages(root);
+  return git(root, "ls-files", "-z", "--", "*.md").split("\0")
+    .filter((path) => path && lstatSync(join(root, path)).isFile());
+}
 
 /** The comments of a text that begin or end a block, or say the generator wrote it, however they are spelled. */
 const marksOf = (text) => [...text.matchAll(/<!--[^]*?(?:-->|$)/g)].map(([comment]) => comment)
@@ -46,9 +63,31 @@ describe("the generated text a review may skip is the text the generator holds",
     expect(files.flatMap((path) => strayMarks(path, REPO.read(path)))).toEqual([]);
   });
 
+  it("refuses a block on another tracked page and ignores local output, with and without Git metadata", () => {
+    const root = mkdtempSync(join(tmpdir(), "review-pages-"));
+    const page = "docs/worktrees/guide.md";
+    const begin = beginOf("spec-slice");
+    const end = endOf("spec-slice");
+    const findings = () => markdownFiles(root).flatMap((path) => strayMarks(path, readFileSync(join(root, path), "utf8")));
+    try {
+      mkdirSync(join(root, "docs/worktrees"), { recursive: true });
+      mkdirSync(join(root, "coverage"));
+      writeFileSync(join(root, ".gitignore"), REPO.read(".gitignore"));
+      writeFileSync(join(root, "coverage/README.md"), REPO.read("README.md"));
+      writeFileSync(join(root, page), [begin, "This block is on the wrong page.", end].join("\n"));
+      const expected = [`${page}: ${begin}`, `${page}: ${end}`];
+      const materialized = findings();
+      git(root, "init", "-q", "--template=");
+      git(root, "add", "--", page);
+      writeFileSync(join(root, "untracked.md"), begin);
+      expect({ materialized, checkout: findings() }).toEqual({ materialized: expected, checkout: expected });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     ["a block nobody generates", "docs/limits.md", "<!-- spec-limits:begin -->", "<!-- spec-limits:end -->"],
-    ["a known block on another page", "docs/limits.md", beginOf("spec-slice"), endOf("spec-slice")],
     ["a second copy on its own page", PAGES["spec-slice"], beginOf("spec-slice"), endOf("spec-slice")],
     ["a known name with another source", PAGES["spec-slice"], beginOf("spec-slice").replace("spec-slice.json", "other.json"), endOf("spec-slice")],
     ["a mark spelled another way", "docs/limits.md", "<!--\n  Spec-Slice : BEGIN -->", "<!-- text of pnpm diagrams"],
