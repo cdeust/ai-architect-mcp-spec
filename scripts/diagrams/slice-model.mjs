@@ -45,7 +45,7 @@ const KEYS = {
   absent: ["path", "symbol"],
   code: ["path", "symbol"],
   test: ["path", "title", "mentions"],
-  live: ["id", "date", "spec_commit", "record", "exercised", "not_exercised"],
+  live: ["id", "date", "spec_commit", "record", "exercised", "outcome", "not_exercised"],
   record: ["repository", "commit", "path"],
 };
 
@@ -380,7 +380,9 @@ function checkLiveRuns(slice, errors) {
       if (!SAFE_PATH.test(repository) || !SAFE_PATH.test(path)) errors.push({ code: "SLICE_BAD_PATH", where: `${where}.record` });
     }
     if (!/^[0-9a-f]{40}$/.test(run.spec_commit)) errors.push({ code: "SLICE_BAD_COMMIT", where: `${where}.spec_commit` });
-    if (!isText(run.not_exercised)) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.not_exercised` });
+    for (const key of ["outcome", "not_exercised"]) {
+      if (!isText(run[key])) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.${key}` });
+    }
     if (!isList(run.exercised)) return errors.push({ code: "SLICE_NOT_LIST", where: `${where}.exercised` });
     for (const id of run.exercised) {
       if (!ready.has(id)) errors.push({ code: "LIVE_RUN_NOT_READY", where: `${where}:${id}` });

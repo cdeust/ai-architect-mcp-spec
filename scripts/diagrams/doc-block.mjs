@@ -81,12 +81,12 @@ function row(slice, practices, cap) {
   return `| ${markdownText(cap.title)} | ${stageName(slice, cap.stage)} | \`${cap.status}\` | ${practice} | ${grounds(cap)} |`;
 }
 
-/** A run with real models: what it exercised, its record at its commit, and what it did not exercise. */
+/** A run with real models: what it exercised, its record at its commit, what came of it, and what it did not exercise. */
 function liveRun(slice, run) {
   const titles = new Map(slice.capabilities.map((cap) => [cap.id, cap.title]));
   const { repository, commit, path } = run.record;
   const exercised = run.exercised.map((id) => markdownText(titles.get(id))).join("; ");
-  return `- **${markdownText(run.id)}** (${run.date}, Spec \`${run.spec_commit.slice(0, 8)}\`): ${exercised}. [Record](https://github.com/${repository}/blob/${commit}/${path}) in ${repository} at \`${commit.slice(0, 8)}\`. ${markdownText(run.not_exercised)}`;
+  return `- **${markdownText(run.id)}** (${run.date}, Spec \`${run.spec_commit.slice(0, 8)}\`): ${exercised}. [Record](https://github.com/${repository}/blob/${commit}/${path}) in ${repository} at \`${commit.slice(0, 8)}\`. ${markdownText(run.outcome)} **Not exercised:** ${markdownText(run.not_exercised)}`;
 }
 
 /** A stage in full. */

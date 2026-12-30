@@ -90,7 +90,7 @@ describe("the page of the playbook", () => {
 });
 
 describe("what an image leaves out stands under it", () => {
-  it("keeps each live run: what it exercised, its record at its commit, and all it did not exercise", () => {
+  it("keeps each live run: what it exercised, its record at its commit, what came of it, and all it did not exercise", () => {
     const block = blockOf("spec-slice");
     expect(SLICE.live_runs).toHaveLength(4);
     for (const run of SLICE.live_runs) {
@@ -98,7 +98,7 @@ describe("what an image leaves out stands under it", () => {
       expect(line, run.id).toBeDefined();
       for (const id of run.exercised) expect(line).toContain(markdownText(cap(SLICE, id).title));
       expect(line).toContain(`(https://github.com/${run.record.repository}/blob/${run.record.commit}/${run.record.path})`);
-      expect(line).toContain(markdownText(run.not_exercised));
+      expect(line.endsWith(`. ${markdownText(run.outcome)} **Not exercised:** ${markdownText(run.not_exercised)}`), line).toBe(true);
     }
     const { note, repository, commit } = SLICE.architect_os;
     expect(block).toContain(`${markdownText(note)} [${commit.slice(0, 8)}](https://github.com/${repository}/tree/${commit})`);

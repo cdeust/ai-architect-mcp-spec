@@ -99,6 +99,7 @@ describe("a lie in the slice is refused", () => {
     ["a live run with a short Spec commit", (s) => { s.live_runs[0].spec_commit = "013204a3"; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
     ["a Spec commit with a prefix", (s) => { s.live_runs[0].spec_commit = `x${HEX40}`; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
     ["a Spec commit with a suffix", (s) => { s.live_runs[0].spec_commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
+    ["a live run that does not say what came of it", (s) => { delete s.live_runs[0].outcome; }, "SLICE_MISSING_TEXT", "live_runs[0].outcome"],
     ["a live run that does not say what it left out", (s) => { s.live_runs[0].not_exercised = ""; }, "SLICE_MISSING_TEXT", "live_runs[0].not_exercised"],
     ["a live run record with an unknown key", (s) => { s.live_runs[0].record.url = "x"; }, "SLICE_UNKNOWN_KEY", "live_runs[0].record.url"],
     ["a status word in a title", (s) => { ready(s).title = "Plan review, Ready"; }, "TYPOGRAPHY_STATUS_WORD", at("plan-review")],
