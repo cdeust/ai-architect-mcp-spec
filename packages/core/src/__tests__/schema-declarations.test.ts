@@ -57,6 +57,12 @@ it.each(["\\n", "\\r", "\\t", "$$", "$q$"])("reads a declaration after %j, that 
   expect(schemaDeclarations(`run("BEGIN;${blank}CREATE TABLE a (b int);${blank}CREATE TABLE c (d int);${blank}xCREATE TABLE e (f int)")`).map(({ name }) => name)).toEqual(["a", "c"]);
 });
 
+it.each([
+  ["CREATE TABLE ${s}.a (b int);", "${s}.a", "a"], ["CREATE TABLE ${s}_a (b int);", "${s}_a", "${s}_a"], ["```sql\nCREATE TABLE ${s.t(1)}.a;\n```", "${s.t(1)}.a", "a"],
+])("reads in %j the name a program puts together", (content, name, ownName) => {
+  expect(schemaDeclarations(content)).toEqual([expect.objectContaining({ name, ownName })]);
+});
+
 describe("statementWords", () => {
   it("leaves a blank for each comment, string and quoted name", () => {
     expect(statementWords("a -- b\nc /* d\n */e 'f f' \"g g\"; h /* i")).toBe("a  \nc  e    ; h  ");
@@ -108,6 +114,8 @@ describe("foreignKeyTables", () => {
     "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).",
     "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```", ...["(/* REFERENCES c */", "/* d\n\te\n REFERENCES c */", "a,/* REFERENCES c */", "a;/* REFERENCES c */", ")/* REFERENCES c */", "// REFERENCES c", "a: // REFERENCES c", "-- REFERENCES c"].map(sql),
     "```sql\nCREATE TABLE a (b int)\n```\nIt references c.", "```sql\nALTER TABLE a ADD b int\n```\nIt references c.",
+    ...["`orders.b` references `c`.", "\"orders\" references \"c\".", "[FR-001](d) references `c`."].flatMap((next) => [". ", ".\n\n", " in src/*. "].map((end) => `No CREATE TABLE is needed${end}${next}`)),
+    "It references `c`. No CREATE TABLE is needed -- `a` references `c`.",
     "It references `c` (int).", "It references [c](d).", "It references \"c\" (d).", ...["$c (id)", "\" + c + \" (id)", "` + c + ` (id)", "[${c}] (id)"].map((name) => sql(`b int REFERENCES ${name}`)),
   ])("reads none in %j", (content) => expect(keys(content)).toEqual([]));
 });

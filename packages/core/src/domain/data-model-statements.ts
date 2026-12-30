@@ -35,13 +35,14 @@ const BLANK = String.raw`(?:\s|--(?:(?!${CREATE})[^\n])*\n|\/\*(?:(?!\*\/|${CREA
 /** `words` with each space between them written as SQL reads it: one blank or more. */
 const sql = (words: string): string => words.replaceAll(" ", `${BLANK}+`);
 
-/** A name without quotes; the dollar quote that ends the string holding it (`users$$`) is no part of it. */
-const PLAIN_PART = String.raw`(?:[\p{L}\p{N}_]|\$(?![\p{L}\p{N}_]*\$))+`;
+/** A name without quotes, with what a program puts in it (`${schema}`); the dollar quote that ends the string holding it (`users$$`) is no part of it. */
+const PLAIN_PART = String.raw`(?:\$\{[^{}\n]*\}|[\p{L}\p{N}_]|\$(?![\p{L}\p{N}_]*\$))+`;
 const NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|${PLAIN_PART})`;
 const NO_CREATE = String.raw`(?!${CREATE})`;
 /** A quoted name that does not hold the word: from inside another, a comment may hide a quote (`"CREATE TABLE x --"`), and each `CREATE` would read through all the next ones. */
 const QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
-const nameWith = (blank: string, next: string): string => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
+/** The parts of a name; a dot right after one and before a blank ends a sentence ("no CREATE TABLE here. Users (all) stay"). */
+const nameWith = (blank: string, next: string): string => String.raw`${NAME_PART}(?:(?:\.|${blank}+\.${blank}*)${next})*`;
 const NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|${PLAIN_PART})`);
 /** A name out of a statement, where no comment is a blank. */
 const PLAIN_NAME = nameWith(String.raw`\s`, NAME_PART);
@@ -56,10 +57,11 @@ const INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${O
 const WORDS = String.raw`(?:${BLANK}|${NO_CREATE}[\p{L}\p{N}_$.]|${QUOTED})*`;
 /**
  * What cannot be read through, after the name and any words of the header: a
- * comment that is no blank, or a quoted part of a name that is not QUOTED.
- * Whether it hides what starts the text cannot be told.
+ * comment that is no blank, or a quoted part of a name that is not QUOTED. The
+ * mark inside a path (`src/*`) opens no comment, and a line with nothing after
+ * it hides nothing. Whether another hides what starts the text cannot be told.
  */
-const UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s*.)(?!\s)))`;
+const UNREAD = String.raw`(?=${WORDS}(?:(?=--|(?<!\S)\/\*)(?!${BLANK}|--(?:${NO_CREATE}[^\n])*$)|["\x60[](?<=(?:\.|\s\.\s+).)(?!\s)))`;
 
 const DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 /** `CREATE`, whether it starts a statement (`alone`), then its declaration as a lookahead, so that each `CREATE` of the text is tried whatever the one before it read. */

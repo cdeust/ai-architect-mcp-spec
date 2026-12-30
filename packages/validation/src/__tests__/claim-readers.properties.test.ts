@@ -123,7 +123,7 @@ describe("the schema declarations", () => {
   });
 
   it("finds none in sentences about declarations", async () => {
-    await fc.assert(fc.property(fc.array(fc.tuple(mention, fc.constantFrom(". ", "; ", ".\n\n", ", ", "\n"))), (sentences) => {
+    await fc.assert(fc.property(fc.array(fc.tuple(mention, fc.constantFrom(". ", "; ", ".\n\n", ", ", "\n", ". `orders.id` stays. ", ".\n\n\"orders\" stays; ", ". [FR-001](x) holds.\n", " in src/*. ", ". Users (all of them) stay. "))), (sentences) => {
       expect(Array.from(dataModelStatements(sentences.flat().join("")))).toEqual([]);
     }), RUNS);
   });

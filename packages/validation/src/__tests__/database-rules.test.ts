@@ -47,7 +47,8 @@ describe("fk_references_exist", () => {
     `${users}ALTER TABLE users ADD COLUMN n int; Each order references ghosts, by its number.`,
     `${users}ALTER TABLE users ADD note text DEFAULT 'a;b'; Each order references ghosts, by its number.`,
     ...["users.id", "`users.id`", "`users(id)`", "`users (id)`", "`public.users`"].map((name) => `${users}| user | uuid | REFERENCES ${name} |`),
-    `${users}\`orders.user_id\` references \`users.id\` (uuid), \`tenant_id\` (text) and references [FR-001](requirements).`, "SELECT run($$CREATE TABLE users (id int);$$);\nCREATE TABLE o (u int REFERENCES users (id));", `${users}Every REFERENCES clause names a table; the key REFERENCES users. Ghosts have none.`,
+    `${users}\`orders.user_id\` references \`users.id\` (uuid), \`tenant_id\` (text) and references [FR-001](requirements).`, "The schema does not change. No CREATE TABLE is needed. `orders.user_id` already references `users`.", "```ts\nrun(`CREATE TABLE ${s}.users (id int)`);\nrun(`CREATE TABLE ${s}.o (u int REFERENCES users (id))`);\n```",
+    "SELECT run($$CREATE TABLE users (id int);$$);\nCREATE TABLE o (u int REFERENCES users (id));", `${users}Every REFERENCES clause names a table; the key REFERENCES users. Ghosts have none.`,
   ])("finds none in %j", (content) => expect(foreign(content)).toEqual([]));
 
   it.each([
