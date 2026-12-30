@@ -22,10 +22,10 @@ A coding agent builds what the specification says, including the line that contr
 Four lines of a specification:
 
 ```text
-FR-001: The password reset link expires after 15 minutes.
-FR-002: The reset email is sent quickly.
-FR-003: The password reset link expires after 60 minutes.
-AC-001: A link opened after 15 minutes is refused (FR-001).
+- FR-001: The password reset link expires after 15 minutes.
+- FR-002: The reset email is sent quickly.
+- FR-003: The password reset link expires after 60 minutes.
+- AC-001: A link opened after 15 minutes is refused (FR-001).
 ```
 
 What the verifier answers, word for word:

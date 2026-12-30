@@ -268,7 +268,7 @@ test("the example of the README is what the packaged verifier answers", () => {
   const [shown, said] = [...readme.matchAll(/\n```text\n([\s\S]*?)\n```\n/g)].map(([, block]) => block);
   const messages = text("docs/examples/password-reset.jsonl");
   const { params } = messages.trim().split("\n").map((line) => JSON.parse(line)).find(({ method }) => method === "tools/call");
-  assert.equal(params.arguments.sections.map(({ content }) => content.replace(/^- /gm, "")).join("\n"), shown);
+  assert.equal(params.arguments.sections.map(({ content }) => content).join("\n"), shown);
 
   const answer = execFileSync(process.execPath, [join(ROOT, "mcp-server/index.js"), ...EXPECTED_ARGS], { input: messages, encoding: "utf8", stdio: "pipe" });
   const { result } = JSON.parse(answer.trim().split("\n").at(-1));
