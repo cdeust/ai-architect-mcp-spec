@@ -47,7 +47,7 @@ function definitionClaims(
 ): Claim[] {
   const claims: Claim[] = [];
   const lines = linesOf(content);
-  const evidence = itemEvidence(lines, lines.flatMap((line, index) => (boundary.test(line) ? [index] : [])));
+  const evidence = itemEvidence(lines, Array.from(lines.keys()).filter((index) => boundary.test(lines[index]!)));
   for (const [index, line] of lines.entries()) {
     const definition = parseClaimDefinition(line, boundary);
     if (!definition) continue;

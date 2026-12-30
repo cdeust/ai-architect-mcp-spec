@@ -18,7 +18,7 @@ describe("no_orphan_ddl", () => {
     NOTHING_DECLARED, "This section holds no CREATE TYPE and nothing else.", "No CREATE TYPE statement is needed; the type stays.",
     "CREATE TYPE status AS ENUM ('a');\nCREATE TABLE t (s status);", "CREATE TYPE Status AS ENUM ('a');\nCREATE TABLE t (s STATUS NOT NULL);",
     "CREATE TYPE public.status AS ENUM ('a');\nCREATE TABLE t (s status);", "CREATE TYPE \"order state\" AS ENUM ('a');\nCREATE TABLE t (s \"order state\");",
-    "CREATE TABLE t (s status);\nCREATE TYPE status AS ENUM ('a')", "CREATE TABLE lonely (id int);",
+    "CREATE TABLE t (s status);\nCREATE TYPE status AS ENUM ('a')", "CREATE TABLE lonely (id int);", "CREATE TYPE \"a+b\" AS ENUM ('a');\nCREATE TABLE t (s \"a+b\");",
   ])("finds none in %j", (content) => expect(orphans(content)).toEqual([]));
 
   it.each([
@@ -40,8 +40,12 @@ describe("fk_references_exist", () => {
     NOTHING_DECLARED, `${users}Each order references the user it belongs to.`, `${users}CREATE TABLE o (u int REFERENCES users(id));`,
     "CREATE TABLE IF NOT EXISTS users (id int);\nCREATE TABLE o (u int REFERENCES users);", "CREATE TABLE public.users (id int);\nCREATE TABLE o (u int references \"Users\" (id));",
     "CREATE TABLE o (u int REFERENCES users);\nCREATE TABLE users (id int)", "CREATE TABLE o (parent int REFERENCES o);", "CREATE TABLE Users (id int);\nCREATE TABLE o (u int REFERENCES users);",
-    `${users}CREATE TABLE o (u int, -- references nothing yet\n note text DEFAULT 'REFERENCES ghosts', x int /* REFERENCES\n ghosts */);`,
+    `${users}CREATE TABLE o (u int, -- references nothing yet\n note text DEFAULT 'references ghosts or not', x int /* REFERENCES\n ghosts */);`,
     `${users}CREATE TABLE o (preferences ghosts, references_ ghosts);`, "ALTER TABLE o ADD FOREIGN KEY (u) REFERENCES ghosts;", "CREATE VIEW v AS SELECT 1;",
+    "CREATE TYPE status AS ENUM ('a');\nALTER TABLE o ADD FOREIGN KEY (u) REFERENCES ghosts;",
+    `${users}CREATE TABLE o (note text DEFAULT 'it references the user', u int REFERENCES users);`,
+    `${users}ALTER TABLE users ADD COLUMN n int; Each order references ghosts, by its number.`,
+    `${users}ALTER TABLE users ADD note text DEFAULT 'a;b'; Each order references ghosts, by its number.`,
   ])("finds none in %j", (content) => expect(foreign(content)).toEqual([]));
 
   it.each([
@@ -50,6 +54,13 @@ describe("fk_references_exist", () => {
     [`${users}ALTER TABLE IF EXISTS ONLY public.users\n ADD FOREIGN KEY (g) REFERENCES ghosts\n`, ["ghosts"]],
     [`${users}CREATE VIEW ghosts AS SELECT 1;CREATE TABLE o (u int REFERENCES ghosts);`, ["ghosts"]],
     ["CREATE TABLE a (id int)\n\nCREATE TABLE b (a int REFERENCES a, g int REFERENCES ghosts);", ["ghosts"]],
+    // A program holds each statement in a string of its own, or in several.
+    ['op.execute("CREATE TABLE o (id int, u int)")\nop.execute("ALTER TABLE o ADD CONSTRAINT fk FOREIGN KEY (u) REFERENCES ghosts (id)")', ["ghosts"]],
+    ["await db.query('CREATE TABLE o (id int, u int)');\nawait db.query('ALTER TABLE o ADD FOREIGN KEY (u) REFERENCES ghosts (id)');", ["ghosts"]],
+    ['cur.execute("CREATE TABLE o (id int, "\n  "u int REFERENCES ghosts(id))")', ["ghosts"]], ['cur.execute("CREATE TABLE o (id int); ALTER TABLE o ADD FOREIGN KEY (u) "\n  "REFERENCES ghosts")', ["ghosts"]],
+    ['sql = "CREATE TABLE o (id int, " +\n  "u int REFERENCES ghosts(id));";', ["ghosts"]],
+    [`${users}ALTER TABLE users ADD a int REFERENCES ghosts, ADD note text DEFAULT 'ALTER TABLE x ADD y';\nALTER TABLE users ADD b int REFERENCES spirits;`, ["ghosts", "spirits"]],
+    [`${users}ALTER TABLE users ADD a int -- one; two\n REFERENCES ghosts, ADD c int /* three; four */ REFERENCES spirits;`, ["ghosts", "spirits"]],
   ])("finds the tables %j never creates", (content, names) => {
     expect(checkFKReferencesExist(content, "data_model")).toEqual(names.map((name) => expect.objectContaining({
       rule: "fk_references_exist", sectionType: "data_model", offendingContent: `REFERENCES ${name}`,

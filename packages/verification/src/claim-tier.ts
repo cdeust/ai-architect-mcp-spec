@@ -100,9 +100,8 @@ const MECHANICAL_METHOD_MARKERS: readonly RegExp[] = [
   /\bcheck ?sum\b|\bsha256\b/i,
 ];
 
-/** What the evidence of a claim says of that claim alone, beside its text: the prose of a criterion, and nothing for the others. */
-const ownWords = ({ claim_type, evidence, claim_id }: Claim): readonly string[] =>
-  claim_type === "acceptance_criteria_completeness" ? acceptanceProseEvidence(evidence, claim_id) : [];
+/** The words of a claim alone, among those of its evidence: its text, and the prose of the criterion of its ID, which no other claim has. */
+const ownWords = ({ text, evidence, claim_id }: Claim): readonly string[] => [text, ...acceptanceProseEvidence(evidence, claim_id)];
 
 /**
  * precondition:  none — `claim` is any extracted Claim.
@@ -115,7 +114,7 @@ export function classifyClaimTier(claim: Claim): ClaimTier {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim.claim_type)) {
     return "subjective";
   }
-  return [claim.text, ...ownWords(claim)].some((text) => MECHANICAL_METHOD_MARKERS.some((re) => re.test(text)))
+  return ownWords(claim).some((text) => MECHANICAL_METHOD_MARKERS.some((re) => re.test(text)))
     ? "mechanical"
     : "subjective";
 }

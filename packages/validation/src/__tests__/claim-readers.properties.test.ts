@@ -131,8 +131,8 @@ describe("the schema declarations", () => {
 
 describe("the rules on a schema", () => {
   /** How a document holds a statement: in SQL, in a string of a program, in a sentence. */
-  const wrap = fc.constantFrom<readonly [string, string]>(
-    ["", ";"], ["", ""], ["op.execute(\"", "\")"], ["op.execute(\"\"\"", "\"\"\")"], ["await db.query('", "')"], ["db.query(`", "`);"], ["EXECUTE '", "';"],
+  const wrap = fc.constantFrom<readonly [string, string, string?]>(
+    ["", ";"], ["", ""], ["op.execute(\"", "\")"], ["op.execute(\"", "\")", "\"\n  \""], ["sql = \"", ";\";", "\" +\n  \""], ["await db.query('", "')", "' +\n  '"], ["op.execute(\"\"\"", "\"\"\")"], ["await db.query('", "')"], ["db.query(`", "`);"], ["EXECUTE '", "';"],
     ["The team's `", "` stays."], ["The user's table: ", "."],
   );
   const options = fc.constantFrom("", ", n text", ", n int -- the user's\n", ", \"m\" int", ", n int /* one; two */");
@@ -145,8 +145,8 @@ describe("the rules on a schema", () => {
   ).map(([tables, parts, type]) => [
     `${type[0]}CREATE TYPE status AS (a int)${type[1]}`,
     ...tables.map((table, at) => {
-      const [[before, after], drawn] = parts[at]!;
-      return `${before}CREATE TABLE ${table} (id int${drawn})${after}`;
+      const [[before, after, cut = ""], drawn] = parts[at]!;
+      return `${before}CREATE TABLE ${table} (${cut}id int${drawn})${after}`;
     }),
   ]);
   const layout = fc.constantFrom<readonly [string, string, string]>(["", "\n", ""], ["```sql\n", "\n", "\n```"], ["```python\n", "\n", "\n```"], ["", " ", ""], ["- ", "\n- ", ""]);
@@ -160,8 +160,10 @@ describe("the rules on a schema", () => {
   });
 
   it("refuse a key to a table that no statement declares, and a type that nothing names", async () => {
-    await fc.assert(fc.property(schema, layout, fc.nat(TABLES.length), wrap, (statements, how, at, [before, after]) => {
-      const lost = [`${before}CREATE TABLE lost (id int REFERENCES nowhere (id))${after}`, `${before}CREATE TYPE alone AS (a int)${after}`];
+    const holder = fc.constantFrom("CREATE TABLE lost (id int, ", "ALTER TABLE users ADD FOREIGN KEY (k) ");
+    await fc.assert(fc.property(schema, layout, fc.nat(TABLES.length), wrap, holder, (statements, how, at, [before, after, cut = ""], held) => {
+      const key = held.startsWith("ALTER") ? `${held}${cut}REFERENCES nowhere (id)` : `${held}${cut}k int REFERENCES nowhere (id))`;
+      const lost = [`${before}${key}${after}`, `${before}CREATE TYPE alone AS (a int)${after}`];
       const content = laidOut([...statements.slice(0, at), ...lost, ...statements.slice(at)], how);
       expect(checkFKReferencesExist(content, "data_model").map(({ offendingContent }) => offendingContent), content).toEqual(["REFERENCES nowhere"]);
       expect(checkNoOrphanDDL(content, "data_model").map(({ offendingContent }) => offendingContent), content).toContain("CREATE TYPE/ENUM alone");

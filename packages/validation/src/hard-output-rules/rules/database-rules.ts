@@ -17,13 +17,16 @@ export function checkNoAnyCodable(
 
 const CLOCK_RE = /\b(?:NOW\s*\(\s*\)|CURRENT_TIMESTAMP\b)/i;
 
+/** The words of a statement from its first WHERE on; without one, its last character, which names no clock. */
+const condition = (words: string): string => words.slice(words.search(/\bWHERE\b/i));
+
 // Rule 5: No NOW() in Partial Indexes
 export function checkNoNowInPartialIndexes(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
   return schemaDeclarations(content)
-    .filter(({ kind, text }) => kind === "index" && CLOCK_RE.test(statementWords(text).split(/\bWHERE\b/i).slice(1).join(" ")))
+    .filter(({ kind, text }) => kind === "index" && CLOCK_RE.test(condition(statementWords(text))))
     .map(({ text }) => makeViolation(
       "no_now_in_partial_indexes",
       sectionType,
@@ -59,7 +62,7 @@ export function checkFKReferencesExist(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
-  const tables = new Set(schemaDeclarations(content).flatMap(({ kind, ownName }) => (kind === "table" ? [ownName.toLowerCase()] : [])));
+  const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
   if (tables.size === 0) return [];
   return foreignKeyTables(content)
     .filter(({ ownName }) => !tables.has(ownName.toLowerCase()))

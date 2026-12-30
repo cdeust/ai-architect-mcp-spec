@@ -77,6 +77,13 @@ describe("a claim that is an item is judged on the whole item", () => {
     expect(evidence(type, text.replaceAll("\n", "\r\n"))).toEqual(evidence(type, text));
   });
 
+  it.each([
+    ["requirements", "- FR-001: a", "fr_traceability"], ["acceptance_criteria", "- AC-001: a", "acceptance_criteria_completeness"],
+    ["risks", "- A risk a", "risk"], ["testing", "def test_a():", "test_coverage"],
+  ] as const)("%s: %s makes a claim of type %s", (type, line, claim_type) => {
+    expect(extractClaims(type, line).map((claim) => claim.claim_type)).toEqual([claim_type]);
+  });
+
   it("gives the first row of a table its header, and the first item after a heading what stands between", () => {
     const text = "| ID | What |\n|---|---|\n| FR-001 | a |\n| FR-002 | b |\n\n### More\n\nWhy.\n- FR-003: c";
     expect(evidence("requirements", text)).toEqual({

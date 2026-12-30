@@ -10,7 +10,7 @@
  * 10, 41 and 170 ms at 5k, 10k and 20k backticks; review of #228). With
  * `[\s\S]*` the rest of the line always matches, so the first split succeeds.
  */
-const FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)$/;
+const FENCE_LINE = /^[ \t]*(`{3,}|~{3,})([\s\S]*)/;
 
 /**
  * Whether a fence line opens a block. As in CommonMark, the info string of a

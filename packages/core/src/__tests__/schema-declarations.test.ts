@@ -1,6 +1,6 @@
 /** What a rule reads of a schema; the claims made of it are tested in @prd-gen/verification (data-model-statements.test.ts). */
 import { describe, expect, it } from "vitest";
-import { foreignKeyTables, schemaDeclarations, statementWords } from "../index.js";
+import { dataModelStatements, foreignKeyTables, schemaDeclarations, statementWords } from "../index.js";
 
 const read = (content: string) => schemaDeclarations(content).map(({ kind, name, ownName, text }) => [kind, name, ownName, text]);
 
@@ -70,14 +70,34 @@ describe("foreignKeyTables", () => {
     "We ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c;", "op.execute(\"ALTER TABLE a ADD b int REFERENCES c\");", "ALTER TABLE a ADD b int REFERENCES c ON DELETE CASCADE;",
     "A column `b int REFERENCES c`.", "```sql\nb int REFERENCES c (id)\n```", "```sql\nALTER TABLE a /* later */ ADD b int REFERENCES c NOT NULL;\n```",
     "CREATE TABLE a (n text DEFAULT 'CREATE TABLE x (y int)', b int REFERENCES c);", "```sql\nCREATE TABLE a (b int REFERENCES c);\n```",
+    // Words that a sentence could hold after the name, in the declaration itself.
+    "CREATE TABLE a (b int REFERENCES c UNIQUE);", "CREATE TABLE a (b int REFERENCES c -- its owner\n);", "CREATE TABLE a (d text DEFAULT '--', b int REFERENCES c (id));",
+    // A program holds each statement in a string of its own, or in several.
+    'op.execute("CREATE TABLE a (b int)")\nop.execute("ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c (id)")', 'cur.execute("CREATE TABLE a (d int, "\n  "b int REFERENCES c(id))")',
+    "run('CREATE TABLE a (b int, ' +\n  'FOREIGN KEY (b) ' +\n  'REFERENCES c (id));')", "run(\"CREATE TABLE a (b int) \n \" + \"REFERENCES c\")",
     "```sql\nb int REFERENCES c DEFERRABLE\n```", "```sql\nb int REFERENCES c INITIALLY DEFERRED\n```",
   ])("reads the one of %j", (content) => expect(foreignKeyTables(content)).toEqual([{ name: "c", ownName: "c" }]));
 
   it.each([
     "ALTER TABLE statements are run by hand, one that REFERENCES c;", "CREATE TYPE t AS (a int REFERENCES c);", "CREATE TABLE a (my_REFERENCES c, $REFERENCES c);",
-    "It references users.", "CREATE VIEW v AS SELECT 1 REFERENCES a;", "The ALTER TABLE a ADD step references the runbook;",
+    "It references users.", "The mark `b int`references users;", "CREATE VIEW v AS SELECT 1 REFERENCES a;", "The ALTER TABLE a ADD step references the runbook;",
     "ALTER TABLE a ADD b int; The change REFERENCES c.", "ALTER TABLE a ADD b int -- REFERENCES c\n;", "CREATE TABLE a (éREFERENCES c);",
-    "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).", "```sql\nCREATE TABLE a (b text DEFAULT 'REFERENCES c');\n```",
-    "ALTER TABLE a ADD b text DEFAULT 'REFERENCES c';", "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```",
+    "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).", "```sql\nCREATE TABLE a (b text DEFAULT 'references c or d');\n```",
+    "ALTER TABLE a ADD b text DEFAULT 'references c or d';", "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```",
   ])("reads none in %j", (content) => expect(foreignKeyTables(content)).toEqual([]));
+});
+
+it("ends a declaration at the first semicolon there is, once a search found none out of a string", () => {
+  const content = `CREATE TABLE a (b '; CREATE TABLE c (d ";"); ')`;
+  expect(Array.from(dataModelStatements(content), ({ name, start, end }) => [name, content.slice(start, end)]))
+    .toEqual([["a", "CREATE TABLE a (b ';"], ["c", 'CREATE TABLE c (d ";']]);
+});
+
+// Read again for each mark, these texts would take minutes: the test would end by its time.
+it.each([
+  ["comments never closed", `CREATE TABLE a (${"/* b ".repeat(200_000)}`], ["comments, the first one alone closed", `CREATE TABLE a (/* b */${"/* b ".repeat(200_000)}`],
+  ["changes of tables that nothing ends", "ALTER TABLE a ADD b int\n".repeat(50_000)],
+])("reads once a text of many %s", (_, content) => {
+  expect(foreignKeyTables(content)).toEqual([]);
+  expect([...dataModelStatements(content)]).toEqual([]);
 });

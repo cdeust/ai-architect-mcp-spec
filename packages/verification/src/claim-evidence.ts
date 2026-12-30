@@ -28,18 +28,13 @@ export function sectionEvidence(lines: readonly string[]): (index: number) => st
   const levels = headingLevels(lines);
   let heading = 0;
   const headings = levels.map((level, index) => (level === 0 ? heading : (heading = index)));
-  const texts = new Map<number, string>();
-  return (index) => {
-    const start = headings[index]!;
-    const known = texts.get(start);
-    if (known !== undefined) return known;
-    const level = levels[start]!;
-    let end = index + 1;
-    while (end < lines.length && (levels[end] === 0 || levels[end]! > level)) end += 1;
-    const text = lines.slice(start, end).join("\n");
-    texts.set(start, text);
-    return text;
-  };
+  const texts = new Map(Array.from(new Set(headings), (start) => {
+    let end = start + 1;
+    // Past the last line there is no level, which ends the section.
+    while (levels[end] === 0 || levels[end]! > levels[start]!) end += 1;
+    return [start, lines.slice(start, end).join("\n")];
+  }));
+  return (index) => texts.get(headings[index]!)!;
 }
 
 /**
@@ -50,12 +45,13 @@ export function sectionEvidence(lines: readonly string[]): (index: number) => st
 export function itemEvidence(lines: readonly string[], starts: readonly number[]): (start: number) => string {
   const items = new Set(starts);
   const levels = headingLevels(lines);
+  // Before the first line and past the last one there is no level, which stops too.
   const stops = (index: number): boolean => items.has(index) || levels[index] !== 0;
   return (start) => {
     let before = start - 1;
-    while (before >= 0 && !stops(before)) before -= 1;
+    while (!stops(before)) before -= 1;
     let end = start + 1;
-    while (end < lines.length && !stops(end)) end += 1;
+    while (!stops(end)) end += 1;
     return lines.slice(items.has(before) ? start : before + 1, end).join("\n");
   };
 }

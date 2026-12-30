@@ -38,15 +38,16 @@ const writings = (word: string): string[] => [word, word[0]!.toUpperCase() + wor
  * there, from one edge to another. What is read around an offset is no longer
  * than a word of the list, so the reading is linear in the text.
  */
-function term(keyword: string, ordinary = "") {
+function term(keyword: string, ...ordinary: string[]) {
   const letters = keyword.toLowerCase();
-  /** What follows each start of an ordinary word, from the letters of the term on: the words of one start share its edges, which cost the most to compile. */
-  const endings = new Map<string, string[]>();
-  for (const word of ordinary.split(/\s+/).filter(Boolean)) {
+  /** Each writing of an ordinary word, cut where the letters of the term start. */
+  const words = ordinary.flatMap((list) => list.match(/\S+/g)!).flatMap((word) => {
     const at = word.indexOf(letters);
-    for (const written of writings(word)) endings.set(written.slice(0, at), [...(endings.get(written.slice(0, at)) ?? []), written.slice(at)]);
-  }
-  const holders = Array.from(endings, ([before, after]) => `(?<=${EDGE}${before})(?:${after.join("|")})${EDGE}`);
+    return writings(word).map((one) => ({ before: one.slice(0, at), after: one.slice(at) }));
+  });
+  /** The words of one start share its edges, which cost the most to compile. */
+  const holders = Array.from(new Set(words.map(({ before }) => before)), (start) =>
+    `(?<=${EDGE}${start})(?:${words.filter(({ before }) => before === start).map(({ after }) => after).join("|")})${EDGE}`);
   const written = anyCase(letters);
   return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
 }
@@ -57,10 +58,10 @@ function term(keyword: string, ordinary = "") {
  *
  * source: Webster's Second International, the `web2` list of BSD and macOS
  * (/usr/share/dict/words): the current words among those that hold the
- * letters, with their plurals, comparatives, `-ed` and `-ing` forms. The 759 Markdown
- * documents of this repository, of architect-os and of its replayed Defines
- * (2026-12-30) hold 22 of them, all for SHA, and gave the one word that
- * is not in web2, `unshare`. A term without a list has no current word in
+ * letters, with their plurals, comparatives, superlatives, `-ed` and `-ing`
+ * forms. The 759 Markdown documents of this repository, of architect-os and of its replayed
+ * Defines (2026-12-30) hold 22 of them, all for SHA, and gave the one word
+ * that is not in web2, `unshare`. A term without a list has no current word in
  * either. Left out because they name cryptography too: `shake` (SHAKE256) and
  * Shamir (secret sharing).
  */

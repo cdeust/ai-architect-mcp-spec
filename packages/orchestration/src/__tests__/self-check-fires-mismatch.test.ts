@@ -138,7 +138,7 @@ function makeMinimalPhaseBResult(
       raw_text: JSON.stringify({
         verdict: "PASS",
         rationale: "synthetic mismatch-test judge response",
-        caveats: [],
+        caveats: ["A caveat of the judge is no mismatch."],
         confidence: 0.8,
       }),
     })),
@@ -212,6 +212,10 @@ describe("self-check handler fires mismatch diagnostics (C3 / Popper AP-4)", () 
         e.startsWith(MISMATCH_DIAGNOSTIC_PREFIX),
       );
       expect(mismatchErrors.length).toBeGreaterThanOrEqual(1);
+      // Nothing else is told as a mismatch, and each is a structural error.
+      const { errors, error_kinds } = phaseBOutput.state;
+      const told = errors.flatMap((error, at) => (error.includes("plan mismatch detected") ? [[error, error_kinds[at]]] : []));
+      expect(told).toEqual(mismatchErrors.map((error) => [error, "structural"]));
 
       // The pipeline must still complete or move forward — mismatch is a
       // diagnostic, not a fatal crash.

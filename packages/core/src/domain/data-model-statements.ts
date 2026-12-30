@@ -68,40 +68,23 @@ const HIDDEN = String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"`;
 const HIDDEN_RE = new RegExp(HIDDEN, "g");
 
 /**
- * Gives the first mark of `content` from an offset on, or none: a semicolon
- * that ends a statement (`ends`), or what a comment, a string or a quoted name
- * holds. The mark of a comment that nothing closes is none. The last mark
- * found is kept: it is also the first one from each offset between the search
- * that found it and itself, so that a text of many declarations and few marks
- * is read once.
+ * Gives the offset after the semicolon that ends the statement whose text goes
+ * on at an offset of `content`, or none: one that a comment, a string or a
+ * quoted name holds does not end it. The mark of a comment that nothing closes
+ * hides nothing; it is told from the others without reading the rest of the
+ * text again.
  */
-function markReader(content: string) {
-  const lastClosed = content.lastIndexOf("*/");
-  const none = { start: content.length, end: content.length, ends: false };
-  let mark = none;
-  let since = Infinity;
-  const search = (from: number): typeof none => {
+function statementEnds(content: string): (from: number) => number | undefined {
+  const closed = content.slice(0, content.lastIndexOf("*/") + 2);
+  return (from) => {
     MARK_RE.lastIndex = from;
-    for (const { 0: found, index: start } of content.matchAll(MARK_RE)) {
-      if (found !== "/*") return { start, end: start + found.length, ends: found === ";" };
-      if (start + 2 <= lastClosed) return { start, end: content.indexOf("*/", start + 2) + 2, ends: false };
+    for (let mark = MARK_RE.exec(content); mark !== null; mark = MARK_RE.exec(content)) {
+      if (mark[0] === ";") return MARK_RE.lastIndex;
+      const close = mark[0] === "/*" ? closed.indexOf("*/", MARK_RE.lastIndex) : -1;
+      if (close !== -1) MARK_RE.lastIndex = close + 2;
     }
-    return none;
+    return undefined;
   };
-  return (from: number): typeof none | undefined => {
-    if (from < since || from > mark.start) {
-      mark = search(from);
-      since = from;
-    }
-    return mark === none ? undefined : mark;
-  };
-}
-
-/** The offset after the semicolon that ends the statement whose text goes on at `from`, or none. */
-function statementEnd(nextMark: ReturnType<typeof markReader>, from: number): number | undefined {
-  let mark = nextMark(from);
-  while (mark !== undefined && !mark.ends) mark = nextMark(mark.end);
-  return mark?.end;
 }
 
 /** Whether an offset stands in one of `ranges`, which are in order; the offsets are asked in increasing order. */
@@ -154,13 +137,13 @@ function* headers(content: string): Generator<SchemaHeader> {
  * first there is.
  */
 export function* dataModelStatements(content: string) {
-  const nextMark = markReader(content);
+  const endOf = statementEnds(content);
   let from = 0;
   let counter = 0;
   let ends = true;
   for (const { parts, start, headerEnd } of headers(content)) {
     if (start < from) continue;
-    const end: number | undefined = ends ? statementEnd(nextMark, headerEnd) : undefined;
+    const end: number | undefined = ends ? endOf(headerEnd) : undefined;
     ends = end !== undefined;
     from = end ?? content.indexOf(";", start) + 1;
     if (from === 0) return;
@@ -193,55 +176,61 @@ export interface SchemaDeclaration {
  */
 export function schemaDeclarations(content: string): SchemaDeclaration[] {
   const all = Array.from(headers(content));
-  const nextMark = markReader(content);
   return all.map(({ kind, parts, start, headerEnd }, at) => {
-    const next = all[at + 1]?.start ?? content.length;
-    let mark = nextMark(headerEnd);
-    while (mark !== undefined && !mark.ends && mark.end < next) mark = nextMark(mark.end);
-    const end = mark?.ends ? Math.min(mark.end, next) : next;
-    return { kind, name: parts.join("."), ownName: parts.at(-1)!, start, headerEnd, text: content.slice(start, end) };
+    const text = content.slice(start, all[at + 1]?.start);
+    const end = statementEnds(text)(headerEnd - start);
+    return { kind, name: parts.join("."), ownName: parts.at(-1)!, start, headerEnd, text: text.slice(0, end) };
   });
 }
 
 /** `text` with a blank for each comment, string and quoted name: the words of the statement alone. */
 export const statementWords = (text: string): string => text.replace(HIDDEN_RE, " ");
 
-/** A table a foreign key names; a string that starts with the word holds a text, not a key. */
-const REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${PLAIN_NAME})`;
-/** The same in the text of a table, or a comment, a string or a quoted name that holds none. */
+/** A table a foreign key names. */
+const REFERENCE = String.raw`(?<![\p{L}\p{N}_$])REFERENCES\s+(${PLAIN_NAME})`;
+/** The same with what may follow it in a key and does not in a sentence. */
+const KEY = String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)`;
+/** A table a key of a table names, or a comment, a string or a quoted name of it, which holds none. */
 const DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
-/** The same out of one, with what may follow it in a key and does not in a sentence, or a comment, line by line. */
-const OTHER_KEY_RE = new RegExp(String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
+/** A key in the text of a table, in a string or not, or a comment. */
+const HELD_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)`, "giu");
+/** A key out of one, or a comment, line by line. */
+const OTHER_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
 const ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 
-/** The statements of `content` that add to a table, in order; one without a semicolon goes on to the end. */
-function alterations(content: string): CodeRange[] {
-  const nextMark = markReader(content);
-  const ranges: CodeRange[] = [];
-  let end = 0;
-  for (const { 0: header, index: start } of content.matchAll(ALTERATION_RE)) {
-    if (start < end) continue;
-    end = statementEnd(nextMark, start + header.length) ?? content.length;
-    ranges.push({ start, end });
+/** The statements of `content` that add to a table, in order, each read from the end of the one before; one without a semicolon goes on to the end. */
+function* alterations(content: string): Generator<CodeRange> {
+  const endOf = statementEnds(content);
+  ALTERATION_RE.lastIndex = 0;
+  for (let found = ALTERATION_RE.exec(content); found !== null; found = ALTERATION_RE.exec(content)) {
+    const end = endOf(ALTERATION_RE.lastIndex) ?? content.length;
+    yield { start: found.index, end };
+    ALTERATION_RE.lastIndex = end;
   }
-  return ranges;
 }
 
 /**
  * The tables the foreign keys of `content` name: in the declarations of its
  * tables, in the statements that alter one, and in any other code. A sentence
- * that "references the user" is none of them.
+ * that "references the user" is none of them. The text of a table is read both
+ * ways, since the strings of a program may cut a statement anywhere: what
+ * looks like a string of the table may hold the rest of it, or the next one.
  */
 export function foreignKeyTables(content: string): { readonly name: string; readonly ownName: string }[] {
   const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table");
-  const declared = tables.flatMap(({ text }) => Array.from(text.matchAll(DECLARED_KEY_RE), ([, written]) => written));
   const inTable = within(tables.map(({ start, text }) => ({ start, end: start + text.length })));
-  const altered = within(alterations(content));
+  const altered = within([...alterations(content)]);
   const inCode = within(codeRanges(content));
-  const others = Array.from(content.matchAll(OTHER_KEY_RE), ({ 1: written, index }) =>
-    (!inTable(index) && (altered(index) || inCode(index)) ? written : undefined));
-  return [...declared, ...others].flatMap((written) => {
-    const parts = nameParts(written ?? "");
-    return parts.length === 0 ? [] : [{ name: parts.join("."), ownName: parts.at(-1)! }];
+  const declared = tables.flatMap(({ text }) => {
+    // Each key once, by its place.
+    const keys = new Map([DECLARED_KEY_RE, HELD_KEY_RE].flatMap((pattern) => Array.from(text.matchAll(pattern), ({ 1: written, index }) => [index, written])));
+    return Array.from(keys.values());
+  });
+  const others = Array.from(content.matchAll(OTHER_KEY_RE))
+    .filter(({ index }) => !inTable(index) && [altered(index), inCode(index)].includes(true))
+    .map(([, written]) => written);
+  return [...declared, ...others].filter((written) => written !== undefined).map((written) => {
+    const parts = nameParts(written);
+    return { name: parts.join("."), ownName: parts.at(-1)! };
   });
 }

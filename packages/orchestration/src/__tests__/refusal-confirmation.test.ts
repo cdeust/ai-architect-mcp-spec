@@ -94,6 +94,7 @@ describe("a claim one reading refuses", () => {
       "| AC-001 | 2 | genius:borges | claude-opus-5-5 | PASS | 0.55 | The request states it. |",
       "| AC-001 | 3 | genius:borges | claude-opus-5-5 | PASS | 0.55 | The request does state it. |",
     ]);
+    expect(report(actions)).toContain("| The request does state it. |\n\n## ");
     expect(report(actions)).toContain("**Computed status: pass**");
   });
 
