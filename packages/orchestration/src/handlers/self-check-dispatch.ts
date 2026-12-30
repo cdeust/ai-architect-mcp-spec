@@ -143,12 +143,12 @@ export function verifyAction(
  * The invocations of the batch `plan` names: every slot of the panel, or
  * those its retry or its confirmation of a refusal asks again.
  *
- * postcondition: in a planning run, no action of the batch exceeds one model
- *                action (MODEL_ACTION_MAX_CHARS) by the claims it groups: a
- *                claim that would make it so opens the judge's next
- *                invocation. The size is measured on the action itself. An
- *                invocation of one claim fits because each section was
- *                drafted within its share (section-share.ts).
+ * postcondition: no action of the batch exceeds one model action
+ *                (MODEL_ACTION_MAX_CHARS) by the claims it groups: a claim
+ *                that would make it so opens the judge's next invocation.
+ *                The size is measured on the action itself. In a planning
+ *                run an invocation of one claim fits, because each section
+ *                was drafted within its share (section-share.ts).
  */
 export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[],
   config: VerifyBudgetConfig): readonly JudgeIndexEntry[] {
@@ -194,7 +194,7 @@ export function dispatchVerify(
     claim_ids: requests.map((r) => r.claim.claim_id),
     judges: requests.map((r) => r.judge),
     sampled,
-    ...(state.planning_request && { fitted: true as const }),
+    fitted: true,
   }, judgeSlots(requests, config), config);
 }
 

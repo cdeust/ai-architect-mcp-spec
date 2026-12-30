@@ -27,6 +27,18 @@ const KINDS = [
 const NAME_PART_RE = new RegExp(NAME_PART, "gu");
 const DECLARATION_RE = new RegExp(String.raw`CREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
 
+/** What ends a statement, or hides the semicolon that would: a comment, a string or a quoted name; a comment never closed hides the rest. */
+const END_OR_HIDDEN_RE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"|;/g;
+
+/** The offset after the semicolon that ends the statement whose text goes on at `from`, or none. */
+function statementEnd(content: string, from: number): number | undefined {
+  END_OR_HIDDEN_RE.lastIndex = from;
+  for (let found = END_OR_HIDDEN_RE.exec(content); found; found = END_OR_HIDDEN_RE.exec(content)) {
+    if (found[0] === ";") return END_OR_HIDDEN_RE.lastIndex;
+  }
+  return undefined;
+}
+
 /** Whether a statement may start at `index`: no word, comma or opening quote stands before it on its line. */
 function startsStatement(content: string, index: number): boolean {
   let before = index - 1;
@@ -42,10 +54,10 @@ function declaredName({ table, type, index, named, on, view }: Record<string, st
 
 /**
  * The declarations of `content`, in order, each with its offsets, from
- * `CREATE` through the first semicolon after it (not a SQL parser: one inside
- * a string ends it too). A declaration without one is none, and one inside
- * another is part of it. Linear: each search for a semicolon starts where the
- * last one ended, and the first that finds none is the last.
+ * `CREATE` through the semicolon that ends it: one in a comment, a string or a
+ * quoted name of the statement does not. A declaration without one is none,
+ * and one inside another is part of it. Linear: each search for a semicolon
+ * starts where the last one ended, and the first that finds none is the last.
  */
 export function* dataModelStatements(content: string) {
   let from = 0;
@@ -53,9 +65,9 @@ export function* dataModelStatements(content: string) {
   for (const { 0: header, index: start, groups } of content.matchAll(DECLARATION_RE)) {
     if (start < from || !startsStatement(content, start)) continue;
     // A header may end with the semicolon itself (`CREATE TYPE status;`).
-    const semicolon = content.indexOf(";", start + header.length - 1);
-    if (semicolon === -1) return;
-    from = semicolon + 1;
+    const end = statementEnd(content, start + header.length - 1);
+    if (end === undefined) return;
+    from = end;
     counter += 1;
     const name = declaredName(groups!);
     const id = `DDL-${counter.toString().padStart(2, "0")}-${name.toUpperCase().replace(/[^\p{L}\p{N}_]+/gu, "_")}`;

@@ -30,8 +30,10 @@
  * A table AC uses only the extracted statement for tiering: the verbatim
  * evidence can include headers, priority and provenance, none of which
  * supplies a verification method. A prose AC can use its own continuation,
- * not context from adjacent definitions. Other eligible types still use
- * their text and evidence.
+ * not context from adjacent definitions. A schema claim uses its statement.
+ * The evidence of a performance, story point or test claim holds what stands
+ * beside it (claim-evidence.ts), which names no method of its own: such a
+ * claim uses its text alone.
  *
  * Calibrated against the 29 real claims of e2e run run_mrlqa0aj_u2rh15
  * (16 acceptance criteria + 12 functional requirements + 1 architecture
@@ -97,6 +99,15 @@ const MECHANICAL_METHOD_MARKERS: readonly RegExp[] = [
   /\bcheck ?sum\b|\bsha256\b/i,
 ];
 
+/** What the evidence of a claim says of that claim alone, beside its text. */
+function ownWords({ claim_type, evidence, claim_id }: Claim): readonly string[] {
+  switch (claim_type) {
+    case "acceptance_criteria_completeness": return acceptanceProseEvidence(evidence, claim_id);
+    case "data_model": return [evidence];
+    default: return [];
+  }
+}
+
 /**
  * precondition:  none — `claim` is any extracted Claim.
  * postcondition: pure function; returns "mechanical" only when claim_type is
@@ -108,10 +119,7 @@ export function classifyClaimTier(claim: Claim): ClaimTier {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim.claim_type)) {
     return "subjective";
   }
-  const candidates = claim.claim_type === "acceptance_criteria_completeness"
-    ? [claim.text, ...acceptanceProseEvidence(claim.evidence, claim.claim_id)]
-    : [`${claim.text} ${claim.evidence}`];
-  return candidates.some((text) => MECHANICAL_METHOD_MARKERS.some((re) => re.test(text)))
+  return [claim.text, ...ownWords(claim)].some((text) => MECHANICAL_METHOD_MARKERS.some((re) => re.test(text)))
     ? "mechanical"
     : "subjective";
 }

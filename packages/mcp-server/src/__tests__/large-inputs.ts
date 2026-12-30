@@ -5,9 +5,7 @@
 
 /**
  * Deterministic filler prose with no claim pattern: one sentence per line,
- * a blank line every fourth, as a PRD is written (a claim's evidence is a
- * few lines around it, so a single 58k line would put the whole section in
- * every claim).
+ * a blank line every fourth, as a PRD is written.
  */
 export function filler(topic: string, chars: number): string {
   const sentence = `The ${topic} part of the product is described here in plain words for the reader.`;
@@ -21,7 +19,9 @@ export type Section = { type: string; content: string };
 /**
  * Eight sections, about 58,000 chars: the size at which the 2026-11-10
  * measurement on #125 found 238,729 chars. Each section carries the lines
- * the claim extractors recognise, then filler up to `perSection` chars.
+ * the claim extractors recognise, then filler up to `perSection` chars, under
+ * a heading of its own: the evidence of an item ends there, that of a word
+ * is the whole section.
  */
 export function largePrd(perSection = 7_250): Section[] {
   const claimLines: Record<string, string[]> = {
@@ -46,7 +46,7 @@ export function largePrd(perSection = 7_250): Section[] {
     deployment: ["The release is rolled out behind a feature flag."],
   };
   return Object.entries(claimLines).map(([type, lines]) => {
-    const head = `## ${type}\n\n${lines.join("\n")}\n\n`;
+    const head = `## ${type}\n\n${lines.join("\n")}\n\n### Description\n\n`;
     return { type, content: head + filler(type, perSection - head.length) };
   });
 }

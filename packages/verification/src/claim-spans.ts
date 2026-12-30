@@ -12,10 +12,10 @@ import {
   HEADING_RE,
   NFR_PATTERNS,
   SP_TOTAL_RE,
-  lineIndexAtOffset,
   testClaimId,
   testFunctionMatches,
 } from "./claim-extractor.js";
+import { lineLocator } from "./claim-evidence.js";
 import { dataModelStatements } from "./data-model-statements.js";
 import { securityMentions } from "./security-terms.js";
 
@@ -125,6 +125,7 @@ function riskSpans(section_type: SectionType, content: string): ClaimSpan[] {
 
 function performanceSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans: ClaimSpan[] = [];
   for (const { re, subtype } of NFR_PATTERNS) {
     let counter = 0;
@@ -133,7 +134,7 @@ function performanceSpans(section_type: SectionType, content: string): ClaimSpan
       spans.push({
         claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
         section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index!)),
+        span: unitSpanAtLine(lines, line(m.index!)),
       });
     }
   }
@@ -142,6 +143,7 @@ function performanceSpans(section_type: SectionType, content: string): ClaimSpan
 
 function architectureSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans: ClaimSpan[] = [];
   for (const { re, label } of ARCH_PATTERNS) {
     const m = content.match(re);
@@ -149,7 +151,7 @@ function architectureSpans(section_type: SectionType, content: string): ClaimSpa
       spans.push({
         claim_id: `ARCH-${label.toUpperCase()}`,
         section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index!)),
+        span: unitSpanAtLine(lines, line(m.index!)),
       });
     }
   }
@@ -158,8 +160,9 @@ function architectureSpans(section_type: SectionType, content: string): ClaimSpa
 
 function securitySpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   return securityMentions(content).map(({ id, index }) => ({
-    claim_id: id, section_type, span: unitSpanAtLine(lines, lineIndexAtOffset(content, index)),
+    claim_id: id, section_type, span: unitSpanAtLine(lines, line(index)),
   }));
 }
 
@@ -207,6 +210,7 @@ function lineBreaks(content: string, from: number, to: number): number {
 
 function storyPointSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
+  const line = lineLocator(content);
   const spans: ClaimSpan[] = [];
   let counter = 0;
   for (const m of content.matchAll(SP_TOTAL_RE)) {
@@ -214,7 +218,7 @@ function storyPointSpans(section_type: SectionType, content: string): ClaimSpan[
     spans.push({
       claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
       section_type,
-      span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index!)),
+      span: unitSpanAtLine(lines, line(m.index!)),
     });
   }
   return spans;

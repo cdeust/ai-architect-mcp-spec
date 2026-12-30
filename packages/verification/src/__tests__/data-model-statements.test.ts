@@ -27,13 +27,13 @@ describe("DDL claims and revision provenance", () => {
     })));
   });
 
-  it("gives the whole statement as evidence, up to its first semicolon", () => {
+  it("gives the whole statement as evidence, up to the semicolon that ends it", () => {
     const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(30_000) + "';";
     const withPrefix = "  " + statement;
     const quoted = "CREATE TABLE note (s TEXT DEFAULT 'x;y');";
     const content = withPrefix + "\n" + quoted;
     const claims = extractClaims("data_model", content);
-    expect(claims.map(c => c.evidence)).toEqual([statement, "CREATE TABLE note (s TEXT DEFAULT 'x;"]);
+    expect(claims.map(c => c.evidence)).toEqual([statement, quoted]);
     expect(extractClaimSpans("data_model", content).map(s => s.span)).toEqual([withPrefix, quoted]);
   });
 

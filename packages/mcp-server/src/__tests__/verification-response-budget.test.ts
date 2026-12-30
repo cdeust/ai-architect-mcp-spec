@@ -55,7 +55,7 @@ it.each(["plan_section_verification", "plan_document_verification"])(
 );
 
 interface PlanPageBody {
-  claims?: unknown[];
+  claims: unknown[];
   mechanical_claims?: unknown[];
   judge_requests: unknown[];
   __page: {
@@ -110,10 +110,10 @@ describe("verification stage: every response within the declared budget (#125)",
       expect(pages[i].__page.total).toBe(whole.judge_requests.length);
     });
     expect(pages.flatMap((p) => p.judge_requests)).toEqual(whole.judge_requests);
-    expect(pages[0].claims).toEqual(whole.claims);
+    const byId = (claims: unknown[]) => [...(claims as Array<{ claim_id: string }>)].sort((a, b) => (a.claim_id < b.claim_id ? -1 : 1));
+    expect(byId(pages.flatMap((p) => p.claims))).toEqual(byId([...whole.claims]));
     expect(pages[0].mechanical_claims).toEqual(whole.mechanical_claims);
     for (const later of pages.slice(1)) {
-      expect(later).not.toHaveProperty("claims");
       expect(later).not.toHaveProperty("mechanical_claims");
     }
   });
@@ -134,7 +134,7 @@ describe("verification stage: every response within the declared budget (#125)",
     for (const text of texts) expect(text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
     const pages = texts.map((t) => JSON.parse(t) as PlanPageBody);
     expect(pages.flatMap((p) => p.judge_requests)).toEqual(whole.judge_requests);
-    expect(pages[0].claims).toEqual(whole.claims);
+    expect(pages.flatMap((p) => p.claims)).toEqual(whole.claims);
   });
 
   it("conclude_verification answers the verdicts of the whole large plan within the budget", async () => {

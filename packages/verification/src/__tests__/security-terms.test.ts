@@ -47,7 +47,7 @@ describe("a security claim is made by a word, not by letters inside another word
     const content = "Both chains share a cause.\n\nIntegrity:\neach file is compared by its SHA-256.\n\nNothing else.";
     expect(extractClaims("security_considerations", content)).toEqual([{
       claim_id: "SEC-01-SHA", claim_type: "security", text: "Security claim involving SHA",
-      evidence: "Integrity:\neach file is compared by its SHA-256.", source_section: "security_considerations",
+      evidence: content, source_section: "security_considerations",
     }]);
     expect(extractClaimSpans("security_considerations", content).map(({ span }) => span))
       .toEqual(["Integrity:\neach file is compared by its SHA-256."]);
@@ -55,16 +55,7 @@ describe("a security claim is made by a word, not by letters inside another word
 
   it("numbers the claims in the order of the keywords, one for each, at its first mention", () => {
     const content = "One token.\n\nOne hash.\n\nTwo tokens, two hashes.";
-    const claims = extractClaims("security_considerations", content);
-    expect(claims.map(({ claim_id, evidence }) => [claim_id, evidence])).toEqual([["SEC-01-HASH", "One hash."], ["SEC-02-TOKEN", "One token."]]);
-    expect(extractClaimSpans("security_considerations", content).map(({ claim_id }) => claim_id)).toEqual(["SEC-01-HASH", "SEC-02-TOKEN"]);
-  });
-
-  it.each([["\n", "\n\n"], ["\r\n", "\r\n\r\n"], ["\n", "\n \t\n"]])("gives the whole paragraph, whatever its length (%j, %j)", (line, blank) => {
-    const lines = ["  " + "x".repeat(30_000), "Every token is rotated.", "y".repeat(30_000)];
-    const content = ["Before.", lines.join(line), "After."].join(blank);
-    expect(extractClaims("security_considerations", content).map(({ evidence }) => evidence)).toEqual([lines.join("\n")]);
-    const last = ["Before.", lines.join(line)].join(blank);
-    expect(extractClaims("security_considerations", last).map(({ evidence }) => evidence)).toEqual([lines.join("\n")]);
+    expect(ids(content)).toEqual(["SEC-01-HASH", "SEC-02-TOKEN"]);
+    expect(extractClaimSpans("security_considerations", content).map(({ claim_id, span }) => [claim_id, span])).toEqual([["SEC-01-HASH", "One hash."], ["SEC-02-TOKEN", "One token."]]);
   });
 });

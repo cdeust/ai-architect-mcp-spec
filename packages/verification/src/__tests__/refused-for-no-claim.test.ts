@@ -25,6 +25,6 @@ it("makes no claim of a data model that declares nothing, nor of the shape of a 
     { type: "data_model", content: DATA_MODEL },
     { type: "security_considerations", content: `The change reads no secrets.\n\n${NOT_AFFECTED}` },
   ] as const;
-  expect(extractClaimsFromDocument(document).map(({ claim_id, evidence }) => [claim_id, evidence])).toEqual([["SEC-01-SECRETS", "The change reads no secrets."]]);
+  expect(extractClaimsFromDocument(document).map(({ claim_id, evidence }) => [claim_id, evidence])).toEqual([["SEC-01-SECRETS", document[1].content]]);
   expect(extractClaimSpansFromDocument(document).map(({ claim_id }) => claim_id)).toEqual(["SEC-01-SECRETS"]);
 });

@@ -242,7 +242,7 @@ describe("classifyClaimTier — conservative-by-default behavior", () => {
       "AC-012: | is legible in the account selector.",
     ].join("\n");
     const claims = extractClaims("acceptance_criteria", content);
-    expect(claims[1]?.evidence).toContain("Verify using git diff.");
+    expect(claims[1]?.evidence).toBe("AC-012: | is legible in the account selector.");
     expect(claims.map(classifyClaimTier)).toEqual(["mechanical", "subjective"]);
   });
 

@@ -140,9 +140,9 @@ export const VerificationPlanSnapshotSchema = z
     sampled: z.boolean().default(false),
     /**
      * The batch was split so that each of its actions fits one model action
-     * (self-check-dispatch.ts judgeIndex). Absent for a run without a
-     * planning request, and for a batch an earlier version dispatched: one
-     * invocation then carries every claim of a judge and a model.
+     * (self-check-dispatch.ts judgeIndex). Absent for a batch an earlier
+     * version dispatched whole: one invocation then carries every claim of
+     * a judge and a model.
      */
     fitted: z.literal(true).optional(),
     /**

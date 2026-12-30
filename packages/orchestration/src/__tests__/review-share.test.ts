@@ -164,7 +164,7 @@ function asks(action: NextAction) {
 
 describe("the room of the judges of a planning run", () => {
   const FR = "- FR-001: Map entries add their keys.";
-  const AC = "- AC-001: a truthy entry adds its key (FR-001).\n\n\n";
+  const AC = "- AC-001: a truthy entry adds its key (FR-001).\n\n### Notes\n\n";
 
   it("is reserved with that of the drafter who revises, beside that of the scope review, and only in a planning run", () => {
     const state = planning();
@@ -206,9 +206,9 @@ describe("the room of the judges of a planning run", () => {
 
   it("holds a draft to what its own claims take: exact, one character more does not fit", () => {
     // The requirements take what an action may hold more than a reply, so the judges' action bounds the criteria, not their own reply.
-    const state = revising(FR + "\n\n\n" + "a".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS));
+    const state = revising(FR + "\n\n### Notes\n\n" + "a".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS));
     const share = sectionShare(state, "acceptance_criteria")!;
-    // The criterion's evidence ends two lines after it, so the text that follows costs the document alone.
+    // The criterion's evidence ends at the heading after it, so the text that follows costs the document alone.
     const text = (size: number) => AC + "a".repeat(size - reviewChars(AC));
     let size = share;
     while (sectionOverrun(state, "acceptance_criteria", text(size)) === 0) size += 1_000;
@@ -235,7 +235,7 @@ describe("the room of the judges of a planning run", () => {
     const full = FR + "a".repeat(share - reviewChars(FR));
     expect(sectionOverrun(state, "requirements", full)).toBe(0);
     // Two short claims leave the rest of the section to the document: it may pass its share, until the criteria lose theirs.
-    const long = (size: number) => FR + "\n\n\n" + "a".repeat(size - reviewChars(FR + "\n\n\n"));
+    const long = (size: number) => FR + "\n\n### Notes\n\n" + "a".repeat(size - reviewChars(FR + "\n\n### Notes\n\n"));
     const over = sectionOverrun(state, "requirements", long(2 * share));
     expect(over).toBeGreaterThan(0);
     const most = 2 * share - over;
@@ -248,7 +248,7 @@ describe("the room of the judges of a planning run", () => {
   it("counts a costly claim already drafted against the sections after it", () => {
     const share = sectionShare(planning(), "requirements")!;
     const one = FR + "a".repeat(2 * share - reviewChars(FR));
-    const spread = FR + "\n\n\n" + "a".repeat(2 * share - reviewChars(FR + "\n\n\n"));
+    const spread = FR + "\n\n### Notes\n\n" + "a".repeat(2 * share - reviewChars(FR + "\n\n### Notes\n\n"));
     const text = (size: number) => AC + "a".repeat(size - reviewChars(AC));
     const over = (requirements: string) => sectionOverrun(revising(requirements), "acceptance_criteria", text(MODEL_REPLY_MAX_CHARS));
     expect(over(one) - over(spread)).toBeGreaterThan(share);
