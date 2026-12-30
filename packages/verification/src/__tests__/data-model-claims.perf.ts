@@ -27,13 +27,22 @@ for (const [label, section, unit] of [
   ["blanks after a name", "data_model", " "], ["a dotted name", "data_model", "x."], ["blanks before", "data_model", " CREATE"],
   ["complete headers without a semicolon", "data_model", "\nCREATE TABLE x ("],
   ["comments never closed", "data_model", " /* CREATE"], ["comments never closed after a word", "data_model", " CREATE TABLE /*"], ["comments of one line", "data_model", " CREATE -- "],
-  ["comments after a name", "data_model", " /* a */"], ["comments after words", "data_model", " and /* a */"], ["comments that hold a declaration", "data_model", " and /* CREATE TABLE x"], ["lines that hold a declaration", "data_model", "\n-- CREATE TABLE x"], ["words after a name", "data_model", " and"], ["semicolons in comments alone", "data_model", " (a int) -- x;\nCREATE TABLE x"], ["mentions on one line", "data_model", " and no CREATE TYPE and"],
+  ["comments after a name", "data_model", " /* a */"], ["comments after words", "data_model", " and /* a */"], ["comments that hold a declaration", "data_model", " and /* CREATE TABLE x"], ["lines that hold a declaration", "data_model", "\n-- CREATE TABLE x"], ["words after a name", "data_model", " and"],
+  ["declarations after a dot", "data_model", " a.CREATE TABLE x"], ["declarations after a sign", "data_model", " a$CREATE TABLE x"], ["declarations in quoted names", "data_model", ' "CREATE TABLE x"'],
+
+  ...['""', "``", "[]"].flatMap(([open, close]) => [
+    [`declarations in names between ${open}${close}, after a word`, "data_model", ` ${open}CREATE TABLE x --${close}\n`] as const,
+    [`declarations in names between ${open}${close}, after a dot`, "data_model", `.${open}CREATE TABLE x --${close}\n`] as const,
+    [`indexes in names between ${open}${close}`, "data_model", ` .${open}CREATE INDEX x ON y --${close}\n`] as const,
+  ]),
+  ["quotes after a name", "data_model", ' "a" "'], ["semicolons in comments alone", "data_model", " (a int) -- x;\nCREATE TABLE x"], ["mentions on one line", "data_model", " and no CREATE TYPE and"],
   ["backticks", "data_model", " ` `` CREATE TYPE x"], ["statements on one line", "data_model", ";    CREATE TYPE x"],
   ["shared letters", "security_considerations", "shareHASHtokenizatio"], ["capitals", "security_considerations", "SHA"],
   ["ordinary words", "security_considerations", "shared possession, "], ["ordinary words run together", "security_considerations", "handshake"],
 ] as const) {
-  it(`reads a growing text without repeated scans (${label})`, () => {
-    expect(growthExponent(text => extractClaims(section, text), (n: number) => "CREATE TABLE x" + unit.repeat(n), 4096, label))
+  // Without a semicolon the reading ends at the first declaration; with one it goes through them all.
+  it.each(["", ";"])(`reads a growing text without repeated scans (${label}, then "%s")`, (end) => {
+    expect(growthExponent(text => extractClaims(section, text), (n: number) => "CREATE TABLE x" + unit.repeat(n) + end, 4096, label))
       .toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 }

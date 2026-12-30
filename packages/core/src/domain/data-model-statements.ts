@@ -33,8 +33,13 @@ const BLANK = String.raw`(?:\s|--(?:(?!\bCREATE\b)[^\n])*\n|\/\*(?:(?!\*\/|\bCRE
 const sql = (words: string): string => words.replaceAll(" ", `${BLANK}+`);
 
 const NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
-const nameWith = (blank: string): string => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${NAME_PART})*`;
-const NAME = nameWith(BLANK);
+const NO_CREATE = String.raw`(?!\bCREATE\b)`;
+/** A quoted name that does not hold the word: from inside another, a comment may hide a quote (`"CREATE TABLE x --"`), and each `CREATE` would read through all the next ones. */
+const QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
+const nameWith = (blank: string, next: string): string => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
+const NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|[\p{L}\p{N}_$]+)`);
+/** A name out of a statement, where no comment is a blank. */
+const PLAIN_NAME = nameWith(String.raw`\s`, NAME_PART);
 const MODIFIERS = sql(String.raw`(?:(?:OR REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED) )*`);
 const IF_NEW = sql("(?:IF NOT EXISTS )?");
 const OPENS = String.raw`${BLANK}*\(`;
@@ -42,8 +47,14 @@ const OPENS = String.raw`${BLANK}*\(`;
 const START = sql(String.raw`(?:${OPENS}| AS(?:${OPENS}| (?:SELECT|WITH|VALUES|TABLE|ENUM|RANGE|OBJECT)\b)| PARTITION OF | (?:OF|LIKE|FROM) ${NAME}${BLANK}*(?=[(;])| USING ${NAME}${OPENS}| WITH${OPENS})`);
 /** What starts the text of an index: its table, then its columns. */
 const INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPENS}`);
-/** A comment that no blank reads, after the name and any words of the header: whether it hides what starts the text cannot be told. */
-const UNREAD = String.raw`(?=(?:${BLANK}+(?!CREATE\b)${NAME})*${BLANK}*(?!${BLANK})(?:--|\/\*))`;
+/** The words and the names that follow a name, up to the next `CREATE`. */
+const WORDS = String.raw`(?:${BLANK}|${NO_CREATE}[\p{L}\p{N}_$.]|${QUOTED})*`;
+/**
+ * What cannot be read through, after the name and any words of the header: a
+ * comment that is no blank, or a quoted part of a name that is not QUOTED.
+ * Whether it hides what starts the text cannot be told.
+ */
+const UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s*.)(?!\s)))`;
 
 const DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 /** `CREATE`, whether it starts a statement (`alone`), then its declaration as a lookahead, so that each `CREATE` of the text is tried whatever the one before it read. */
@@ -201,12 +212,12 @@ export function schemaDeclarations(content: string): SchemaDeclaration[] {
 export const statementWords = (text: string): string => text.replace(HIDDEN_RE, " ");
 
 /** A table a foreign key names; a string that starts with the word holds a text, not a key. */
-const REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${nameWith(String.raw`\s`)})`;
+const REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${PLAIN_NAME})`;
 /** The same in the text of a table, or a comment, a string or a quoted name that holds none. */
 const DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
 /** The same out of one, with what may follow it in a key and does not in a sentence, or a comment, line by line. */
 const OTHER_KEY_RE = new RegExp(String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
-const ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${nameWith(String.raw`\s`)}\s+ADD\b`, "giu");
+const ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 
 /** The statements of `content` that add to a table, in order; one without a semicolon goes on to the end. */
 function alterations(content: string): CodeRange[] {

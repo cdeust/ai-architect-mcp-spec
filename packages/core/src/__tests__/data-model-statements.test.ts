@@ -16,7 +16,7 @@ describe("dataModelStatements", () => {
     "CREATE TABLE statements of users are out of scope;", "CREATE VIEW names as selected by the team;",
     "CREATE TABLE of contents;", "CREATE TABLE;", "`CREATE TABLE` `users` (id);", "CREATE TABLE users is planned; not written.",
     "Both `a` and `b`, no CREATE TABLE and no migration;", "```sql\nSELECT 1;\n```\nNo CREATE TABLE and no migration;",
-    "No CREATE TABLE and /* two */ no migration;", "No CREATE TABLE and no CREATE TYPE /* CREATE */ either;",
+    "No CREATE TABLE and /* two */ no migration;", "\"No CREATE TABLE and no migration.\" No CREATE TYPE either;", "No CREATE TABLE and no \"CREATE TYPE\" either;", "No CREATE TABLE and no CREATE TYPE /* CREATE */ either;",
     "A stray ` here.\n\nNo CREATE TABLE and no migration; another ` there.",
   ])("reads no declaration in the sentence %j", (content) => {
     expect(names(content)).toEqual([]);
@@ -39,8 +39,10 @@ describe("dataModelStatements", () => {
     ["CREATE TABLE a /* its schema */ . b (id int);", "a.b"],
     ["CREATE TABLE users /* CREATE by hand */ (id int);", "users"], ["CREATE TABLE users -- CREATE by hand; twice\n(id int);", "users"], ["CREATE VIEW v AS -- CREATE by hand\nSELECT 1;", "v"],
     ["CREATE INDEX i /* CREATE */ ON t (a);", "i"], ["CREATE INDEX i ON /* CREATE */ t (a);", "i"], ["CREATE INDEX i ON \"t\" /* one */ /* CREATE */ (a);", "i"], ["CREATE TABLE users /* never closed (id int);", "users"],
+    ["CREATE INDEX i ON `t` /* one */ /* CREATE */ (a);", "i"], ["CREATE INDEX i ON [t] /* one */ /* CREATE */ (a);", "i"], ["CREATE TABLE \"CREATE a\".b (id int);", "CREATE a.b"],
+    ["CREATE TABLE a.\"CREATE b\" (id int);", "a"], ["CREATE INDEX i ON s . `CREATE t` (a);", "i"],
   ])("reads the declaration %j in prose and in code", (statement, name) => {
-    for (const content of [statement, `\`\`\`sql\n${statement}\n\`\`\``]) expect(read(content), content).toEqual([[`DDL-01-${name.toUpperCase().replace(".", "_")}`, name, statement]]);
+    for (const content of [statement, `\`\`\`sql\n${statement}\n\`\`\``]) expect(read(content), content).toEqual([[`DDL-01-${name.toUpperCase().replace(/[ .]/g, "_")}`, name, statement]]);
   });
 
   it.each([
