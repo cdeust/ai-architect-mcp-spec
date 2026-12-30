@@ -22,12 +22,12 @@
  */
 const EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
 
-/** The other characters that toLowerCase() turns into a letter of a term: the Kelvin sign, and the dotted capital I. */
+/** The other characters that toLowerCase() turns into a letter of a term, and that no ordinary word is written with: the Kelvin sign, and the dotted capital I. */
 const OTHER_CAPITALS: Readonly<Record<string, string>> = { k: "\u212a", i: "\u0130" };
 
 /** `letters` in any case, spelled out: with the flag `i`, an edge could not tell a capital from another letter. */
-const anyCase = (letters: string): string =>
-  Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${OTHER_CAPITALS[letter] ?? ""}]`).join("");
+const anyCase = (letters: string, others: Readonly<Record<string, string>> = {}): string =>
+  Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${others[letter] ?? ""}]`).join("");
 
 /**
  * The mentions of a term: its letters, unless one of `ordinary` holds them
@@ -40,7 +40,7 @@ function term(keyword: string, ordinary = "") {
     const at = word.indexOf(letters);
     return `(?<=${EDGE}${anyCase(word.slice(0, at))})${anyCase(word.slice(at))}${EDGE}`;
   });
-  const written = anyCase(letters);
+  const written = anyCase(letters, OTHER_CAPITALS);
   return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
 }
 

@@ -25,7 +25,7 @@ describe("a security term is its letters, unless an ordinary word of its list ho
     ["AES", ["AES", "AES-256-GCM", "AES256", "aes", "AESKey", "AESGCM", "AESCCM", "AESSIV", "éaes", "RSAES"]],
     ["SHA", ["SHA", "SHA-256", "SHA256", "SHAs", "shas", "sha-1", "content_sha256", "contentSha256", "HMAC-SHA256", "HMACSHA256", "HmacSHA256", "shasum", "sha1sum", "RSASHA256", "filesha", "SHAKE256", "shareSHA", "sharesha", "sharepoint", "sharedsecret", "filesharing"]],
     ["HASH", [
-      "hash", "hashes", "hashed", "hashing", "hasher", "hashers", "hashé", "hashées", "HASHED", "hashlib", "userhash", "minhash", "hashtag",
+      "hash", "hashes", "hashed", "hashing", "hasher", "hashers", "hashé", "hashées", "HASHED", "hashlib", "userhash", "minhash", "hashtag", "HASH\u0130SH",
       "rehash", "rehashes", "rehashing", "rehashed", "unhashed", "createHash", "content-hash", "partition_hash",
     ]],
     ["TOKEN", [
