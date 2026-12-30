@@ -232,9 +232,9 @@ function claimBlock(claim: JudgeRequest["claim"]): string[] {
  */
 function codebaseRules({ codebase_excerpts }: JudgeRequest["context"]): string[] {
   return codebase_excerpts.length === 0 ? [] : [
-    "- A file or declaration is shown when <codebase_context> lists it or states it, in the observations of the code or in the accepted request: either is enough. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
+    "- A file, directory or declaration is shown when <codebase_context> lists it or states that it exists, in the observations of the code or in the accepted request: either is enough. One that the request says is absent, or is to be created, is not shown. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
     "- <codebase_context> is incomplete: that a name is not shown proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file or declaration that is not shown, neither listed nor stated by the observations or by the accepted request, gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
+    "- A claim that takes for existing a file, directory or declaration that is not shown gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
   ];
 }
 
