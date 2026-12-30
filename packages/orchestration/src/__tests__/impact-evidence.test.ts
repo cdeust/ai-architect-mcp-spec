@@ -29,6 +29,18 @@ describe("hosted Define observations", () => {
     for (const empty of ["", 1]) expect(DefineGroundingSchema.safeParse({ ...packet, producer: { ...packet.producer, version: empty } }).success).toBe(false);
   });
 
+  it("takes as the digest of the producer 64 hexadecimal digits and nothing around them, in both packets", () => {
+    const input = fixture("src/billing.ts");
+    const taken = (binary_sha256: string) => [
+      DefineGroundingSchema.safeParse({ ...packet, producer: { ...packet.producer, binary_sha256 } }).success,
+      ImpactEvidenceInputSchema.safeParse({ ...input, evidence: { ...input.evidence, producer: { ...input.evidence.producer, binary_sha256 } } }).success,
+    ];
+    const digest = "0123456789abcdef".repeat(4);
+    expect(taken(digest)).toEqual([true, true]);
+    for (const wrong of ["f" + digest, digest + "f", "sha256:" + digest, digest + "\n", digest.slice(1), digest.toUpperCase(), ""])
+      expect(taken(wrong), JSON.stringify(wrong)).toEqual([false, false]);
+  });
+
   it("keeps the bytes and the digests of a packet without paths as they were before it could hold them", () => {
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
     const value = DefineGroundingSchema.parse(packet);
