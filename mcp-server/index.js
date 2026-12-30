@@ -41569,6 +41569,8 @@ var SemanticReviewStateFields = {
     reply_refusal: SemanticReplyRefusalSchema.optional()
   }).optional()
 };
+var REFUSAL_READINGS = 3;
+var RefusalReadingsSchema = external_exports.array(external_exports.array(JudgeVerdictSchema).min(1));
 var VerificationPlanSnapshotSchema = external_exports.object({
   batch_id: external_exports.string(),
   /** Claim IDs in dispatch order — index = request slot (buildJudgeIndex maps slots to invocations). */
@@ -41599,28 +41601,28 @@ var VerificationPlanSnapshotSchema = external_exports.object({
    * Set while a planning run asks its judges again: `count` retries were
    * asked of this reading, and `verdicts`, parallel to claim_ids, holds
    * what was read so far, null for each slot `batch_id` asks again. A
-   * second reading starts at 0: its first ask retries nothing.
+   * reading that confirms a refusal starts at 0: its first ask retries
+   * nothing.
    */
   retry: external_exports.strictObject({
     count: external_exports.number().int().min(0).max(REVIEW_REPLY_RETRIES),
     verdicts: external_exports.array(JudgeVerdictSchema.nullable())
   }).optional(),
   /**
-   * Set once a planning run asks a second reading of the claims this review
-   * refuses and the review before accepted word for word
-   * (handlers/second-reading.ts): what their judges said first, in slot
-   * order. Shown in the report, it decides nothing.
+   * Set while a planning run confirms the refusals of its first reading
+   * (handlers/refusal-confirmation.ts): the claims `batch_id` reads again,
+   * and the readings taken before it.
    */
-  first_readings: external_exports.array(JudgeVerdictSchema).min(1).optional()
+  confirming: external_exports.strictObject({ claims: external_exports.array(external_exports.string()).min(1), readings: RefusalReadingsSchema.min(1) }).optional()
 }).refine((s) => s.claim_ids.length === s.judges.length, {
   message: "VerificationPlanSnapshot: claim_ids and judges must have the same length (positional invariant \u2014 see self-check-replies.ts:mismatchedVerdicts).",
   path: ["judges"]
 }).refine(({ claim_ids, retry }) => retry === void 0 || retry.verdicts.length === claim_ids.length, {
   message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
   path: ["retry"]
-}).refine(({ first_readings, retry }) => first_readings ? retry !== void 0 : retry?.count !== 0, {
-  message: "VerificationPlanSnapshot: a second reading holds the slots it asks in retry, and only it starts at 0 retries.",
-  path: ["first_readings"]
+}).refine(({ confirming, retry }) => confirming ? retry !== void 0 : retry?.count !== 0, {
+  message: "VerificationPlanSnapshot: a reading that confirms a refusal holds the slots it asks in retry, and only it starts at 0 retries.",
+  path: ["confirming"]
 });
 
 // packages/orchestration/dist/types/state/post-specs-state.js
@@ -42306,7 +42308,7 @@ var text2 = external_exports.string().min(1).refine(seen);
 var display = external_exports.string().min(1).max(384).refine(seen);
 var relative = (value) => !value.includes("\\") && !/^[A-Za-z]:/.test(value) && value.split("/").every((part) => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git");
 var path = display.refine(relative);
-var producer = external_exports.strictObject({ version: display, binary_sha256: external_exports.string().regex(/^[0-9a-f]{64}$/) });
+var producer = external_exports.strictObject({ version: text2, binary_sha256: external_exports.string().regex(/^[0-9a-f]{64}$/) });
 var scope = external_exports.strictObject({
   commit: oid,
   tree: oid,
@@ -42477,9 +42479,9 @@ var PlanningRequestSchema = external_exports.strictObject({
    * pipeline's default of 20, which no host could change, and a correct
    * Define of a small feature already has 30 claims (architect-os
    * end-to-end run of 2026-12-01). It is compared with the first reading of
-   * each review, which holds every claim: a retry (self-check-replies.ts) or
-   * a second reading (second-reading.ts) asks again claims it already
-   * counted, once each, and never stops the run on it.
+   * each review, which holds every claim: a retry (self-check-replies.ts)
+   * or a reading that confirms a refusal (refusal-confirmation.ts) asks again
+   * claims it already counted, and never stops the run on it.
    */
   verdict_cap: external_exports.number().int().positive().safe()
 }).refine((request) => !request.define_grounding_v1 || request.planning_stage === "define").refine(({ drafter, reviewer, panel_reviewer }) => drafter.model !== reviewer.model && (!panel_reviewer || panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model));
@@ -42847,7 +42849,6 @@ var SourceSpanSchema = external_exports.strictObject({
   section: SectionTypeSchema,
   span: external_exports.string().min(1)
 });
-var AcceptedSpanSchema = SourceSpanSchema.extend({ claims: external_exports.array(external_exports.string()).optional() });
 var FindingResolutionSchema = external_exports.union([
   external_exports.strictObject({ by: external_exports.literal("operator"), clarification: external_exports.number().int().nonnegative() }),
   external_exports.strictObject({ by: external_exports.literal("drafter") })
@@ -42862,8 +42863,8 @@ var ReviewFindingSchema = external_exports.strictObject({
   /** That claim as the review read it, or the scope review's message with its citations. */
   text: external_exports.string(),
   /**
-   * Every verdict that decides the subject: of a claim read twice, the
-   * second reading's (handlers/second-reading.ts). `reason` is the judge's
+   * Every verdict of the reading that settled the refusal of the subject
+   * (handlers/refusal-confirmation.ts). `reason` is the judge's
    * rationale as the self-check keeps it on the run
    * (truncateJudgeVerdictRationale, handlers/self-check-verdicts.ts): no
    * other bound is set here.
@@ -42877,7 +42878,7 @@ var ReviewFindingSchema = external_exports.strictObject({
 var ReviewRoundSchema = external_exports.strictObject({
   reviewed_sha256: Digest2,
   findings: external_exports.array(ReviewFindingSchema).min(1),
-  frozen: external_exports.array(AcceptedSpanSchema),
+  frozen: external_exports.array(SourceSpanSchema),
   reused_prefix: external_exports.array(external_exports.strictObject({ section: SectionTypeSchema, content_sha256: Digest2 })).optional()
 });
 var DefineRevisionStateFields = {
@@ -42889,6 +42890,50 @@ var DefineRevisionStateFields = {
     /** The operator ended the run on a finding: the Define stays refused. */
     stopped: external_exports.literal(true).optional()
   }).optional()
+};
+
+// packages/orchestration/dist/types/state/pending-completion.js
+var PendingCompletionStateFields = {
+  /**
+   * Terminal `done` action payload computed by self-check's finalize once
+   * verdicts are aggregated, held here while Phase C (Cortex `remember`)
+   * runs. The reducer cannot emit `done` and also wait for a host round
+   * trip in the same step — this field is the seam: finalize's summary/
+   * artifacts/verification are persisted so the NEXT step (after the
+   * remember tool_result comes back) can reconstruct the exact `done`
+   * action without re-deriving it from verdicts that are no longer
+   * available (verification_plan is cleared during Phase B).
+   *
+   * Null before Phase A/B has produced a final summary, and null again once
+   * Phase C consumes it (the `done` action is emitted and current_step
+   * advances to "complete").
+   *
+   * source: Phase 1b (2026-07-14) — Cortex memory-loop closure.
+   */
+  pending_completion: external_exports.object({
+    summary: external_exports.string(),
+    artifacts: external_exports.array(external_exports.string()),
+    // Matches DoneActionSchema.verification exactly (actions.ts) so
+    // remember-phase.ts can reconstruct the `done` action byte-for-byte
+    // without a cast. source: Phase 1b (2026-07-14).
+    verification: VerificationSummarySchema.optional(),
+    // Matches DoneActionSchema.outcome (actions.ts), carried to `done` the
+    // same way. Optional so a state persisted before issue #122 still parses.
+    outcome: DoneOutcomeSchema.optional(),
+    // Every reading of each claim the first reading of this review refused
+    // (handlers/refusal-confirmation.ts), for its report. Not a part of
+    // `done`: `verification` holds the verdicts that decide.
+    refusal_readings: RefusalReadingsSchema.optional()
+  }).nullable().default(null),
+  /**
+   * Idempotency flag for the Phase C `remember` emission in self-check.
+   * Mirrors `prd_validated`. A `remember` failure is recorded via
+   * `appendError` (upstream_failure) but still sets this flag true — the
+   * run's completion must never be blocked by a memory-write failure.
+   *
+   * source: Phase 1b (2026-07-14).
+   */
+  run_remembered: external_exports.boolean().default(false)
 };
 
 // packages/orchestration/dist/reviewed-define.js
@@ -43283,46 +43328,7 @@ var PipelineStateSchema = external_exports.object({
    * source: Phase 2 (2026-07-14) — git-historian stage.
    */
   git_history_done: external_exports.boolean().default(false),
-  /**
-   * Terminal `done` action payload computed by self-check's finalize once
-   * verdicts are aggregated, held here while Phase C (Cortex `remember`)
-   * runs. The reducer cannot emit `done` and also wait for a host round
-   * trip in the same step — this field is the seam: finalize's summary/
-   * artifacts/verification are persisted so the NEXT step (after the
-   * remember tool_result comes back) can reconstruct the exact `done`
-   * action without re-deriving it from verdicts that are no longer
-   * available (verification_plan is cleared during Phase B).
-   *
-   * Null before Phase A/B has produced a final summary, and null again once
-   * Phase C consumes it (the `done` action is emitted and current_step
-   * advances to "complete").
-   *
-   * source: Phase 1b (2026-07-14) — Cortex memory-loop closure.
-   */
-  pending_completion: external_exports.object({
-    summary: external_exports.string(),
-    artifacts: external_exports.array(external_exports.string()),
-    // Matches DoneActionSchema.verification exactly (actions.ts) so
-    // remember-phase.ts can reconstruct the `done` action byte-for-byte
-    // without a cast. source: Phase 1b (2026-07-14).
-    verification: VerificationSummarySchema.optional(),
-    // Matches DoneActionSchema.outcome (actions.ts), carried to `done` the
-    // same way. Optional so a state persisted before issue #122 still parses.
-    outcome: DoneOutcomeSchema.optional(),
-    // What the judges first said of the claims this review read twice
-    // (handlers/second-reading.ts), for its report. Not a part of `done`:
-    // `verification` holds the verdicts that decide.
-    first_readings: external_exports.array(JudgeVerdictSchema).optional()
-  }).nullable().default(null),
-  /**
-   * Idempotency flag for the Phase C `remember` emission in self-check.
-   * Mirrors `prd_validated`. A `remember` failure is recorded via
-   * `appendError` (upstream_failure) but still sets this flag true — the
-   * run's completion must never be blocked by a memory-write failure.
-   *
-   * source: Phase 1b (2026-07-14).
-   */
-  run_remembered: external_exports.boolean().default(false),
+  ...PendingCompletionStateFields,
   /**
    * Per-run retry policy injected by the composition root (mcp-server) before
    * handing the state to the reducer. The reducer reads this field only —
@@ -44619,9 +44625,9 @@ function claimBlock(claim2) {
 }
 function codebaseRules({ codebase_excerpts }) {
   return codebase_excerpts.length === 0 ? [] : [
-    "- A file or declaration is shown when <codebase_context> lists it or states it, in the observations of the code or in the accepted request: either is enough. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
+    "- A file, directory or declaration is shown when <codebase_context> lists it or states that it exists, in the observations of the code or in the accepted request: either is enough. One that the request says is absent, or is to be created, is not shown. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
     "- <codebase_context> is incomplete: that a name is not shown proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file or declaration that is not shown, neither listed nor stated by the observations or by the accepted request, gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof."
+    "- A claim that takes for existing a file, directory or declaration that is not shown gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof."
   ];
 }
 function contextSections(context) {
@@ -59608,6 +59614,11 @@ function evaluatePolicy(verification, policy, hasDefineFinding = false) {
     ]
   };
 }
+function refusedClaims(state, verification) {
+  const config6 = resolveVerificationPolicy(state.verification_policy);
+  const policy = evaluatePolicy(verification, config6);
+  return /* @__PURE__ */ new Set([...policy.blocking_claims, ...config6.on_cross_model_disagreement === "ask" ? policy.disagreements : []]);
+}
 function reasonFor({ fails, demand }, message) {
   if (!fails)
     return [];
@@ -61330,8 +61341,8 @@ function verifyIds(state, retries = 0, reading = 1) {
   const ending = `_${document}${reading === 1 ? "" : `_reading_${reading}`}${retries === 0 ? "" : `_retry_${retries}`}`;
   return { batch_id: VERIFY_BATCH_ID + ending, invocation_suffix: ending };
 }
-function planIds(state, { retry, first_readings }) {
-  return verifyIds(state, retry?.count, first_readings ? 2 : 1);
+function planIds(state, { retry, confirming }) {
+  return verifyIds(state, retry?.count, (confirming?.readings.length ?? 0) + 1);
 }
 function pendingVerification(state) {
   const plan = state.verification_plan;
@@ -61441,7 +61452,7 @@ var CLAIM_PROBES = [
 var roomFor = (chars, held) => MODEL_ACTION_MAX_CHARS - (chars - held);
 function roomBesideClaims(state, planned, sections) {
   const config6 = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
-  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES, 2);
+  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES, REFUSAL_READINGS);
   const invocation_id = invocationIdFor(0, invocation_suffix);
   const prd_excerpt = documentExcerpt(planned.map(({ section_type }) => ({ type: section_type, content: "x" })));
   const alone = judgeSlots(reduceJudgeRequests(planJudges(state, sections).judge_requests, config6), config6).map(({ request, model }) => largestActionChars(verifyAction([{ request: { ...request, context: { ...request.context, prd_excerpt } }, model, invocation_id }], config6, state.planning_request, batch_id)));
@@ -62424,7 +62435,7 @@ function stopUnread(state, why) {
 }
 var PLAN_MISMATCH = "the claims of this document are no longer those its judges were asked about (plan_mismatch), so no verdict can be matched to a claim. Start the run again.";
 var NOT_JUDGED = "The text was not judged on these claims, so nothing was revised.";
-var NOT_READ_TWICE = "The review before accepted these claims in the same words, so its refusal needed this second reading; nothing was revised.";
+var NOT_CONFIRMED = "An earlier reading of this document refused these claims, and a refusal counts only when two readings give it, so nothing was revised.";
 function unreadReason(index2, read, why) {
   const silent = /* @__PURE__ */ new Map();
   index2.forEach(({ request, model, invocation_id }, slot) => {
@@ -62462,7 +62473,7 @@ function readPlanningReplies(state, routing, plan, slots, config6, result, recei
     return { verdicts };
   const count3 = (plan.retry?.count ?? 0) + 1;
   if (count3 > REVIEW_REPLY_RETRIES)
-    return stopUnread(state, unreadReason(index2, read, plan.first_readings ? NOT_READ_TWICE : NOT_JUDGED));
+    return stopUnread(state, unreadReason(index2, read, plan.confirming ? NOT_CONFIRMED : NOT_JUDGED));
   return askAgain(state, { ...plan, retry: { count: count3, verdicts } }, slots, config6);
 }
 function readJudgeReplies(state, plan, requests, config6, result, receipts) {
@@ -62479,29 +62490,22 @@ function resumeJudges(state, plan, requests, config6) {
   return asksSameClaims(plan, requests) ? askJudges(state, plan, judgeSlots(requests, config6), config6) : stopUnread(state, PLAN_MISMATCH);
 }
 
-// packages/orchestration/dist/handlers/second-reading.js
-function refusedClaims(state, verification) {
-  const config6 = resolveVerificationPolicy(state.verification_policy);
-  const policy = evaluatePolicy(verification, config6);
-  return /* @__PURE__ */ new Set([...policy.blocking_claims, ...config6.on_cross_model_disagreement === "ask" ? policy.disagreements : []]);
-}
-function acceptedBefore(state) {
-  const frozen = new Set(state.define_revision?.rounds.at(-1)?.frozen.flatMap(({ section, span, claims = [] }) => claims.map((claim2) => JSON.stringify([claim2, section, span]))));
-  const spans = extractClaimSpansFromDocument(documentSections(state.sections));
-  const changed = new Set(spans.filter(({ claim_id, section_type, span }) => !frozen.has(JSON.stringify([claim_id, section_type, span]))).map(({ claim_id }) => claim_id));
-  return new Set(spans.map(({ claim_id }) => claim_id).filter((claim2) => !changed.has(claim2)));
-}
-function askSecondReading(state, plan, requests, config6, verdicts, verification) {
-  if (plan.first_readings)
-    return void 0;
+// packages/orchestration/dist/handlers/refusal-confirmation.js
+function confirmRefusals(state, plan, requests, config6, verdicts, verification) {
+  if (!state.planning_request)
+    return { readings: [] };
   const refused = refusedClaims(state, verification);
-  const accepted = acceptedBefore(state);
-  const contradicts = ({ claim_id }) => refused.has(claim_id) && accepted.has(claim_id);
-  const first_readings = verdicts.filter(contradicts);
-  if (first_readings.length === 0)
-    return void 0;
-  const kept = verdicts.map((verdict) => contradicts(verdict) ? null : verdict);
-  return askAgain(state, { ...plan, retry: { count: 0, verdicts: kept }, first_readings }, judgeSlots(requests, config6), config6);
+  const { confirming } = plan;
+  const read = verdicts.filter(({ claim_id }) => confirming ? confirming.claims.includes(claim_id) : refused.has(claim_id));
+  if (read.length === 0)
+    return { readings: [] };
+  const readings = [...confirming?.readings ?? [], read];
+  const unsettled = readings.length === REFUSAL_READINGS ? [] : read.map(({ claim_id }) => claim_id).filter((claim2) => !confirming || !refused.has(claim2));
+  if (unsettled.length === 0)
+    return { readings };
+  const claims = [...new Set(unsettled)];
+  const settled2 = verdicts.map((verdict) => claims.includes(verdict.claim_id) ? null : verdict);
+  return askAgain(state, { ...plan, retry: { count: 0, verdicts: settled2 }, confirming: { claims, readings } }, judgeSlots(requests, config6), config6);
 }
 
 // packages/orchestration/dist/handlers/self-check.js
@@ -62640,6 +62644,10 @@ function handleSelfCheckPhaseA(state, result) {
   const pending = state.planning_request && pendingVerification(state);
   return pending ? resumeJudges(state, pending, reduced, config6) : dispatchVerify(state, reduced, config6, false);
 }
+function withMismatchErrors(state, verdicts) {
+  const kinds = new Set(verdicts.flatMap(({ caveats }) => caveats.filter((caveat) => caveat.startsWith("mismatch_kind:"))));
+  return [...kinds].reduce((after, kind) => appendError(after, `[self_check] plan mismatch detected \u2014 ${kind}`, "structural"), state);
+}
 function handleSelfCheckPhaseB(state, result, receipts) {
   const plan = planJudges(state);
   const totalSubjectiveClaims = countSubjectiveClaims(plan.judge_requests);
@@ -62654,24 +62662,13 @@ function handleSelfCheckPhaseB(state, result, receipts) {
   if ("action" in read)
     return read;
   const { verdicts } = read;
-  let stateAfter = { ...state, verification_plan: null };
-  const mismatchSeen = /* @__PURE__ */ new Set();
-  for (const v of verdicts) {
-    for (const caveat of v.caveats) {
-      if (caveat.startsWith("mismatch_kind:") && !mismatchSeen.has(caveat)) {
-        mismatchSeen.add(caveat);
-        stateAfter = appendError(stateAfter, `[self_check] plan mismatch detected \u2014 ${caveat}`, "structural");
-      }
-    }
-  }
   const judgedClaims = plan.judge_requests.map((request) => request.claim);
-  const review = finalize2(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
-  const { pending_completion } = review.state;
-  const again = askSecondReading(state, snapshot3, requests, config6, verdicts, pending_completion.verification);
-  if (again)
-    return again;
-  const { first_readings } = snapshot3;
-  return first_readings ? { ...review, state: { ...review.state, pending_completion: { ...pending_completion, first_readings } } } : review;
+  const review = finalize2(withMismatchErrors({ ...state, verification_plan: null }, verdicts), [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
+  const confirmed = confirmRefusals(state, snapshot3, requests, config6, verdicts, review.state.pending_completion.verification);
+  if ("action" in confirmed)
+    return confirmed;
+  const { readings } = confirmed;
+  return readings.length === 0 ? review : { ...review, state: { ...review.state, pending_completion: { ...review.state.pending_completion, refusal_readings: readings } } };
 }
 var handleSelfCheck = ({ state, result, receipts }) => {
   const validation = handlePrdValidation(state, result);
@@ -63019,14 +63016,15 @@ function renderJudgeVerdicts(verification) {
 function verdictCells(v) {
   return `${escapeTableCell(renderJudgeIdentity(v.judge))} | ${escapeTableCell(v.model ?? "\u2014")} | ${escapeTableCell(v.verdict)} | ${v.confidence.toFixed(2)} | ${escapeTableCell(v.rationale)} |`;
 }
-function renderReadings({ first_readings = [], verification }) {
-  if (first_readings.length === 0)
+function renderReadings({ refusal_readings = [] }) {
+  if (refusal_readings.length === 0)
     return [];
-  const rows = [...new Set(first_readings.map(({ claim_id }) => claim_id))].flatMap((claim2) => [first_readings, verification.judge_verdicts].flatMap((reading, at) => reading.filter(({ claim_id }) => claim_id === claim2).map((v) => `| ${escapeTableCell(claim2)} | ${at + 1} | ${verdictCells(v)}`)));
+  const claims = [...new Set(refusal_readings.flat().map(({ claim_id }) => claim_id))];
+  const rows = claims.flatMap((claim2) => refusal_readings.flatMap((reading, at) => reading.filter(({ claim_id }) => claim_id === claim2).map((v) => `| ${escapeTableCell(claim2)} | ${at + 1} | ${verdictCells(v)}`)));
   return [
-    "## Claims Read Twice",
+    "## Refused Claims Read Again",
     "",
-    "The review before accepted these claims word for word, and the first reading of this review refused them. Their judges were asked again on this document, without being told of either. The second reading decides.",
+    "The first reading of this review refused these claims. Their judges were asked again on the same document, without being told of it, until two readings agreed. A claim that two readings refuse is refused; one that two readings accept is accepted. The verdicts of the last reading are those of the review.",
     "",
     "| Claim ID | Reading | Judge | Model | Verdict | Confidence | Rationale |",
     "|---|---|---|---|---|---|---|",
@@ -63255,16 +63253,7 @@ function acceptedSpans(state, findings, allSpans) {
   const following = new Set(projectDefineDocument(documentSections(state.sections)).acceptance.filter(({ requirement_ids }) => requirement_ids.some((requirement) => refused.has(requirement))).map(({ id }) => id));
   const judged = new Set(state.pending_completion.verification.judge_verdicts.map(({ claim_id }) => claim_id));
   const accepted = new Set([...judged].filter((claim2) => !refused.has(claim2) && !following.has(claim2)));
-  const kept = /* @__PURE__ */ new Map();
-  for (const { claim_id, section_type: section, span } of allSpans) {
-    const key = `${section}\0${span}`;
-    if (!accepted.has(claim_id) || refusedSpanKeys.has(key))
-      continue;
-    const entry = kept.get(key) ?? { section, span, claims: [] };
-    entry.claims.push(claim_id);
-    kept.set(key, entry);
-  }
-  return [...kept.values()];
+  return uniqueSourceSpans(allSpans.filter(({ claim_id, section_type, span }) => accepted.has(claim_id) && !refusedSpanKeys.has(`${section_type}\0${span}`)).map(({ section_type, span }) => ({ section: section_type, span })));
 }
 function mayRevise(state) {
   return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;
