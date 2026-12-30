@@ -39934,15 +39934,16 @@ function* codeParts(content) {
 var codeRanges = (content) => Array.from(codeParts(content));
 
 // packages/core/dist/domain/data-model-statements.js
-var WORD_START = String.raw`(?:(?<![\p{L}\p{N}_$])|(?<=\\[nrt]))`;
+var WORD_START = String.raw`(?:(?<![\p{L}\p{N}_])|(?<=\\[nrt]))`;
 var CREATE = String.raw`${WORD_START}CREATE\b`;
 var BLANK = String.raw`(?:\s|--(?:(?!${CREATE})[^\n])*\n|\/\*(?:(?!\*\/|${CREATE})[\s\S])*\*\/)`;
 var sql = (words) => words.replaceAll(" ", `${BLANK}+`);
-var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
+var PLAIN_PART = String.raw`(?:[\p{L}\p{N}_]|\$(?![\p{L}\p{N}_]*\$))+`;
+var NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|${PLAIN_PART})`;
 var NO_CREATE = String.raw`(?!${CREATE})`;
 var QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
 var nameWith = (blank, next) => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
-var NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|[\p{L}\p{N}_$]+)`);
+var NAME = nameWith(BLANK, String.raw`(?:${QUOTED}|${PLAIN_PART})`);
 var PLAIN_NAME = nameWith(String.raw`\s`, NAME_PART);
 var MODIFIERS = sql(String.raw`(?:(?:OR REPLACE|GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED|FOREIGN|VIRTUAL|UNIQUE|RECURSIVE|MATERIALIZED) )*`);
 var IF_NEW = sql("(?:IF NOT EXISTS )?");
@@ -40023,13 +40024,12 @@ function schemaDeclarations(content) {
   });
 }
 var statementWords = (text4) => text4.replace(HIDDEN_RE, " ");
-var NO_TABLE = String.raw`(?:the|this|that|these|those|its|their|each|every|any|all|an|no|and|or|to|from|in|on|of|for|with|by|is|are|clauses?|constraints?)\b|\$|["\x60][^\p{L}\p{N}_]`;
+var COMPOSED = String.raw`\$|["\x60[][^\p{L}\p{N}_]`;
+var SENTENCE = String.raw`(?:the|this|that|these|those|its|their|each|every|any|all|an|no|and|or|to|from|in|on|of|for|with|by|is|are|clauses?|constraints?)\b`;
 var KEY_COLUMNS = String.raw`\s*\(\s*${NAME_PART}(?:\s*,\s*${NAME_PART})*\s*\)`;
 var KEY_NAME = String.raw`${NAME_PART}(?:\.${NAME_PART})*`;
-var KEY = String.raw`${WORD_START}(?<word>REFERENCES)\s+(?=(?<columns>${KEY_NAME}${KEY_COLUMNS})|(?!${NO_TABLE}))(?<table>${KEY_NAME})`;
-var LINE_COMMENT = String.raw`(?:--|(?<![:*])\/\/)(?:(?!\\n)[^\n'"\x60|])*`;
-var BLOCK_COMMENT = String.raw`(?<![^\s(),;])\/\*(?:(?!\*\/|\/\*|\n[^\S\n]*\n)[\s\S])*\*\/`;
-var KEY_RE = new RegExp(`${KEY}|${LINE_COMMENT}|${BLOCK_COMMENT}`, "giu");
+var KEY_RE = new RegExp(String.raw`${WORD_START}(?<word>REFERENCES)(?=\s+(?!${COMPOSED})(?=(?<columns>${KEY_NAME}${KEY_COLUMNS})|(?!${SENTENCE}))(?<table>${KEY_NAME}))|--|(?<![:*])\/\/|(?<![^\s(),;])\/\*`, "giu");
+var COMMENT_RE = /(?:--|\/\/)(?:(?!\\n)[^\n'"\x60|])*|\/\*(?:(?!\*\/|\/\*|\n[^\S\n]*\n)[\s\S])*\*\//y;
 var ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 function* alterations(content) {
   const endOf = statementEnds(content);
@@ -40041,19 +40041,27 @@ function* alterations(content) {
   }
 }
 function* foreignKeyTables(content) {
-  const holders = [
-    schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ start, text: text4 }) => ({ start, end: start + text4.length })),
-    [...alterations(content)],
-    codeRanges(content)
-  ].map(within);
+  const code2 = codeRanges(content);
+  const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ start, text: text4 }) => ({ start, end: start + text4.length }));
+  const inProse = [tables, [...alterations(content)]].map((ranges) => {
+    const inCode = within(code2);
+    return ranges.filter(({ start }) => !inCode(start));
+  });
+  const holders = [code2, ...inProse].map(within);
+  let commentEnd = 0;
   for (const { index: index2, groups } of content.matchAll(KEY_RE)) {
+    if (index2 < commentEnd)
+      continue;
     const { word, columns, table: table2 } = groups;
-    if (table2 === void 0)
-      continue;
-    if (word !== "REFERENCES" && columns === void 0 && !holders.some((holds) => holds(index2)))
-      continue;
-    const parts = nameParts(table2);
-    yield { name: parts.join("."), parts };
+    const held = holders.some((holds) => holds(index2));
+    if (table2 === void 0) {
+      COMMENT_RE.lastIndex = index2;
+      if (held && COMMENT_RE.test(content))
+        commentEnd = COMMENT_RE.lastIndex;
+    } else if (held || word === "REFERENCES" || columns !== void 0 && !/^["\x60[]/.test(table2)) {
+      const parts = nameParts(table2);
+      yield { name: parts.join("."), parts };
+    }
   }
 }
 
@@ -54015,7 +54023,7 @@ function checkFKReferencesExist(content, sectionType) {
   const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
   if (tables.size === 0)
     return [];
-  return Array.from(foreignKeyTables(content)).filter(({ parts }) => !parts.some((part) => tables.has(part.toLowerCase()))).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
+  return Array.from(foreignKeyTables(content)).filter(({ parts }) => !parts.flatMap((part) => [part, ...part.split(/[.(]/)]).some((part) => tables.has(part.trim().toLowerCase()))).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
 }
 
 // packages/validation/dist/hard-output-rules/rules/architecture-rules.js
