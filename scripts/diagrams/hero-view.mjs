@@ -25,7 +25,8 @@ function validateStep(step, where, told, errors) {
     if (!isText(step?.[key])) errors.push({ code: "HERO_MISSING_TEXT", where: `${where}.${key}` });
   }
   if (!Object.hasOwn(ACTOR, step?.by)) errors.push({ code: "HERO_BAD_ACTOR", where: `${where}: ${step?.by}` });
-  const quotes = step?.quotes ?? [];
+  // Only a field that is absent is left out: `null` is a value, and it holds no words.
+  const { quotes = [] } = step ?? {};
   if (!Array.isArray(quotes) || !quotes.every(isText)) return errors.push({ code: "HERO_MISSING_TEXT", where: `${where}.quotes` });
   for (const quote of quotes) if (!told.includes(quote)) errors.push({ code: "EXAMPLE_NOT_HELD", where: `${where}.quotes: ${quote}` });
 }

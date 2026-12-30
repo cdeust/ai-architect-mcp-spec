@@ -119,11 +119,27 @@ describe("a banner the README does not hold, or without its words, is refused by
     ["a step by nobody it knows", (hero) => { hero.steps[1].by = "Cloud"; }, ["HERO_BAD_ACTOR steps[1]: Cloud"]],
     ["a step that is nothing", (hero) => { hero.steps[2] = null; }, ["HERO_MISSING_TEXT steps[2].tag", "HERO_MISSING_TEXT steps[2].title", "HERO_BAD_ACTOR steps[2]: undefined"]],
     ["a sentence without words", (hero) => { hero.steps[2].says = ""; }, ["HERO_MISSING_TEXT steps[2].says"]],
+    ["a sentence that is null", (hero) => { hero.steps[2].says = null; }, ["HERO_MISSING_TEXT steps[2].says"]],
+    ["quotes that are null", (hero) => { hero.steps[0].quotes = null; }, ["HERO_MISSING_TEXT steps[0].quotes"]],
     ["quotes that are no list", (hero) => { hero.steps[0].quotes = "FR-001"; }, ["HERO_MISSING_TEXT steps[0].quotes"]],
     ["a quote without words", (hero) => { hero.steps[0].quotes[1] = ""; }, ["HERO_MISSING_TEXT steps[0].quotes"]],
   ])("%s", (_name, breakIt, expected) => {
     expect(refusals(HERO)).toEqual([]);
     expect(refusals(broken(breakIt))).toEqual(expected);
+  });
+
+  it("draws a step whose optional fields are absent, and nothing for them", () => {
+    const hero = broken(({ steps }) => { delete steps[2].says; delete steps[2].quotes; });
+    expect(refusals(hero)).toEqual([]);
+    expect(textsOf(groupOf(renderHero(hero), "hero-3"))).toEqual(["3", "YOU DECIDE", "You settle it"]);
+  });
+
+  it.each(["says", "quotes"])("writes no file when the %s of a step are null, and exits 2", (key) => {
+    const hero = source(HERO_PATH);
+    hero.steps[1][key] = null;
+    const [written, lines] = [[], []];
+    expect(main(["--write"], overlay({ [HERO_PATH]: JSON.stringify(hero) }), (path) => written.push(path), (line) => lines.push(line))).toBe(2);
+    expect([written, lines]).toEqual([[], [`HERO_MISSING_TEXT steps[1].${key}`]]);
   });
 
   it("words the README no longer says, even while the description of the picture still does", () => {
