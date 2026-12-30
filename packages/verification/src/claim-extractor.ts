@@ -10,6 +10,8 @@
 
 import type { SectionType, Claim } from "@prd-gen/core";
 import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
+import { dataModelStatements } from "./data-model-statements.js";
+import { securityMentions } from "./security-terms.js";
 
 // No local ClaimType alias: every extractor accumulates into `const claims:
 // Claim[]`, so TypeScript already checks each `claim_type` literal against
@@ -200,71 +202,46 @@ const extractArchitecture: Extractor = ({ content, section_type }) => {
 
 // ─── Security ───────────────────────────────────────────────────────────────
 
-const SECURITY_KEYWORDS = [
-  "authentication", "authorization", "encryption", "secrets", "PII",
-  "OAuth", "JWT", "TLS", "AES", "SHA", "hash", "token", "session",
-];
-
+/**
+ * The whole paragraph that holds the word makes the evidence: the lines
+ * around it up to a blank one. No length cuts it: a claim is judged on all
+ * that is said of it, and an action too large stops by name (section-share.ts,
+ * orchestration).
+ */
 const extractSecurity: Extractor = ({ content, section_type }) => {
-  const claims: Claim[] = [];
-  const lower = content.toLowerCase();
-  let counter = 0;
-  for (const kw of SECURITY_KEYWORDS) {
-    if (lower.includes(kw.toLowerCase())) {
-      counter += 1;
-      claims.push({
-        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
-        claim_type: "security",
-        text: `Security claim involving ${kw}`,
-        evidence: extractParagraphContaining(content, kw),
-        source_section: section_type,
-      });
-    }
-  }
-  return claims;
+  const lines = content.split(/\r?\n/);
+  return securityMentions(content).map(({ id, keyword, index }) => ({
+    claim_id: id,
+    claim_type: "security",
+    text: `Security claim involving ${keyword}`,
+    evidence: paragraphAt(lines, lineIndexAtOffset(content, index)),
+    source_section: section_type,
+  }));
 };
 
-function extractParagraphContaining(content: string, keyword: string): string {
-  const lower = content.toLowerCase();
-  const lowerKw = keyword.toLowerCase();
-  const idx = lower.indexOf(lowerKw);
-  if (idx === -1) return content.slice(0, 400);
-  const start = Math.max(0, content.lastIndexOf("\n\n", idx));
-  let end = content.indexOf("\n\n", idx);
-  if (end === -1) end = Math.min(content.length, idx + 400);
-  return content.slice(start, end).trim();
+/** The line of `content` that holds `offset`, as content.split(/\r?\n/) numbers them. */
+export function lineIndexAtOffset(content: string, offset: number): number {
+  return content.slice(0, offset).split("\n").length - 1;
+}
+
+/** precondition: the line at `index` is not blank. */
+function paragraphAt(lines: readonly string[], index: number): string {
+  const isBlank = (line: string | undefined): boolean => line === undefined || line.trim() === "";
+  let start = index;
+  while (!isBlank(lines[start - 1])) start -= 1;
+  let end = index + 1;
+  while (!isBlank(lines[end])) end += 1;
+  return lines.slice(start, end).join("\n").trim();
 }
 
 // ─── Data model ─────────────────────────────────────────────────────────────
-
-/**
- * A data-model claim starts at a standalone CREATE header and ends at the
- * first semicolon (the existing evidence grammar, not a SQL parser). The
- * input is partitioned by a forward iterator over semicolons; each complete
- * segment is searched once, and an unterminated suffix cannot emit a claim.
- * No cursor is shared across documents or consumers.
- */
-export function* dataModelStatements(content: string) {
-  let from = 0;
-  let counter = 0;
-  for (const { index: semi } of content.matchAll(/;/g)) {
-    const m = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i.exec(content.slice(from, semi));
-    const end = semi + 1;
-    if (m) {
-      const name = m[1];
-      counter += 1;
-      yield { id: `DDL-${counter.toString().padStart(2, "0")}-${name.toUpperCase()}`, name, start: from + m.index, end };
-    }
-    from = end;
-  }
-}
 
 function extractDataModel({ content, section_type }: ExtractContext): Claim[] {
   return Array.from(dataModelStatements(content), ({ id, name, start, end }) => ({
     claim_id: id,
     claim_type: "data_model",
     text: `Schema definition: ${name}`,
-    evidence: content.slice(start, Math.min(end, start + 600)),
+    evidence: content.slice(start, end),
     source_section: section_type,
   }));
 }
@@ -501,7 +478,6 @@ export {
   AC_LINE_RE,
   NFR_PATTERNS,
   ARCH_PATTERNS,
-  SECURITY_KEYWORDS,
   RISK_LINE_RE,
   SP_TOTAL_RE,
 };

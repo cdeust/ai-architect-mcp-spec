@@ -21,3 +21,15 @@ for (const [section, prefix] of [["requirements", "FR"], ["acceptance_criteria",
       .toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 }
+// Prose that opens a declaration again and again and never ends one, and words that begin like a security term.
+for (const [label, section, unit] of [
+  ["an unclosed bracket", "data_model", "CREATE TABLE ["], ["an unclosed quote", "data_model", 'CREATE TABLE "x '],
+  ["blanks after a name", "data_model", " "], ["a dotted name", "data_model", "x."], ["blanks before", "data_model", " CREATE"],
+  ["complete headers without a semicolon", "data_model", "\nCREATE TABLE x ("],
+  ["shared letters", "security_considerations", "shareHASHtokenizatio"], ["capitals", "security_considerations", "SHA"],
+] as const) {
+  it(`reads a growing text without repeated scans (${label})`, () => {
+    expect(growthExponent(text => extractClaims(section, text), (n: number) => "CREATE TABLE x" + unit.repeat(n), 4096, label))
+      .toBeLessThan(GROWTH_EXPONENT_CEILING);
+  });
+}

@@ -11,12 +11,13 @@ import {
   ARCH_PATTERNS,
   HEADING_RE,
   NFR_PATTERNS,
-  SECURITY_KEYWORDS,
   SP_TOTAL_RE,
-  dataModelStatements,
+  lineIndexAtOffset,
   testClaimId,
   testFunctionMatches,
 } from "./claim-extractor.js";
+import { dataModelStatements } from "./data-model-statements.js";
+import { securityMentions } from "./security-terms.js";
 
 const RISK_BULLET_RE = /^[-*][ \t]/;
 const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
@@ -31,10 +32,6 @@ const isTableRow = (line: string): boolean => line.trimStart().startsWith("|");
 const isFence = (line: string): boolean => line.trimStart().startsWith("```");
 const isListItem = (line: string): boolean => /^[-*+]\s/.test(line.trimStart());
 const leadingIndent = (line: string): number => line.length - line.trimStart().length;
-
-function lineIndexAtOffset(content: string, offset: number): number {
-  return content.slice(0, offset).split(/\r?\n/).length - 1;
-}
 
 /** A prose/list item plus its indented continuations; callers bound table rows first. */
 function lineItemSpan(lines: readonly string[], index: number, boundary?: RegExp): string {
@@ -161,21 +158,9 @@ function architectureSpans(section_type: SectionType, content: string): ClaimSpa
 
 function securitySpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
-  const lower = content.toLowerCase();
-  const spans: ClaimSpan[] = [];
-  let counter = 0;
-  for (const kw of SECURITY_KEYWORDS) {
-    const idx = lower.indexOf(kw.toLowerCase());
-    if (idx !== -1) {
-      counter += 1;
-      spans.push({
-        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
-        section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, idx)),
-      });
-    }
-  }
-  return spans;
+  return securityMentions(content).map(({ id, index }) => ({
+    claim_id: id, section_type, span: unitSpanAtLine(lines, lineIndexAtOffset(content, index)),
+  }));
 }
 
 function dataModelSpans(section_type: SectionType, content: string): ClaimSpan[] {
