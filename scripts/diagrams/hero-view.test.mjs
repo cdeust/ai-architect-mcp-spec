@@ -142,6 +142,12 @@ describe("a banner the README does not hold, or without its words, is refused by
     expect([written, lines]).toEqual([[], [`HERO_MISSING_TEXT steps[1].${key}`]]);
   });
 
+  it.each(["null", "[]", "3", '"a hero"'])("writes no file when the whole source is %s, and exits 2", (text) => {
+    const [written, lines] = [[], []];
+    expect(main(["--write"], overlay({ [HERO_PATH]: text }), (path) => written.push(path), (line) => lines.push(line))).toBe(2);
+    expect([written, lines]).toEqual([[], [`SOURCE_NOT_OBJECT ${HERO_PATH}`]]);
+  });
+
   it("words the README no longer says, even while the description of the picture still does", () => {
     const [, quote] = HERO.steps[0].quotes;
     const told = REPO.read(README).split("\n").map((line) => (line.startsWith("![") ? line : line.replace(quote, "FR-003: The link never expires."))).join("\n");

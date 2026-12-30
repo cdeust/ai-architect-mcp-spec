@@ -116,7 +116,11 @@ export function generate(repo) {
 function parsed(repo, path) {
   const text = repo.read(path);
   if (text === undefined) return { errors: [{ code: "SOURCE_MISSING", where: path }] };
-  try { return withFacts(JSON.parse(text), repo); }
+  try {
+    const source = JSON.parse(text);
+    if (source === null || typeof source !== "object" || Array.isArray(source)) return { errors: [{ code: "SOURCE_NOT_OBJECT", where: path }] };
+    return withFacts(source, repo);
+  }
   catch (error) {
     if (error instanceof SyntaxError) return { errors: [{ code: "SOURCE_NOT_JSON", where: path }] };
     throw error;
