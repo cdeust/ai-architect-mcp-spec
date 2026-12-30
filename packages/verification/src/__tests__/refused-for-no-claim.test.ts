@@ -23,7 +23,7 @@ const NOT_AFFECTED = `### Security areas not affected
 it("makes no claim of a data model that declares nothing, nor of the shape of a receipt, and keeps the claims beside them", () => {
   const document = [
     { type: "data_model", content: DATA_MODEL },
-    { type: "security_considerations", content: `### Secrets handling\n\nThe change reads no secrets.\n\n${NOT_AFFECTED}` },
+    { type: "security_considerations", content: `The change reads no secrets.\n\n${NOT_AFFECTED}` },
   ] as const;
   expect(extractClaimsFromDocument(document).map(({ claim_id, evidence }) => [claim_id, evidence])).toEqual([["SEC-01-SECRETS", "The change reads no secrets."]]);
   expect(extractClaimSpansFromDocument(document).map(({ claim_id }) => claim_id)).toEqual(["SEC-01-SECRETS"]);
