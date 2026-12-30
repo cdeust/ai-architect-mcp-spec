@@ -53,16 +53,21 @@ describe("schemaDeclarations", () => {
   });
 });
 
+it.each(["\\n", "\\r", "\\t"])("reads a declaration after the blank %j that a string of a program writes", (blank) => {
+  expect(schemaDeclarations(`run("BEGIN;${blank}CREATE TABLE a (b int);${blank}CREATE TABLE c (d int);${blank}xCREATE TABLE e (f int)")`).map(({ name }) => name)).toEqual(["a", "c"]);
+});
+
 describe("statementWords", () => {
   it("leaves a blank for each comment, string and quoted name", () => {
-    expect(statementWords("a -- b\nc /* d\n */e 'f' \"g\"; h /* i")).toBe("a  \nc  e    ; h  ");
+    expect(statementWords("a -- b\nc /* d\n */e 'f f' \"g g\"; h /* i")).toBe("a  \nc  e    ; h  ");
   });
 });
 
 describe("foreignKeyTables", () => {
+  const keys = (content: string) => Array.from(foreignKeyTables(content));
   it("reads those of the declared and of the altered tables", () => {
-    expect(foreignKeyTables("ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES s.\"B c\" (id);\nCREATE TABLE d (e int REFERENCES e, f int REFERENCES f);"))
-      .toEqual([{ name: "e", ownName: "e" }, { name: "f", ownName: "f" }, { name: "s.B c", ownName: "B c" }]);
+    expect(keys("ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES s.\"B c\" (id);\nCREATE TABLE d (e int REFERENCES e, f int REFERENCES f);"))
+      .toEqual([{ name: "s.B c", parts: ["s", "B c"] }, { name: "e", parts: ["e"] }, { name: "f", parts: ["f"] }]);
   });
 
   it.each([
@@ -76,15 +81,32 @@ describe("foreignKeyTables", () => {
     'op.execute("CREATE TABLE a (b int)")\nop.execute("ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES c (id)")', 'cur.execute("CREATE TABLE a (d int, "\n  "b int REFERENCES c(id))")',
     "run('CREATE TABLE a (b int, ' +\n  'FOREIGN KEY (b) ' +\n  'REFERENCES c (id));')", "run(\"CREATE TABLE a (b int) \n \" + \"REFERENCES c\")",
     "```sql\nb int REFERENCES c DEFERRABLE\n```", "```sql\nb int REFERENCES c INITIALLY DEFERRED\n```",
-  ])("reads the one of %j", (content) => expect(foreignKeyTables(content)).toEqual([{ name: "c", ownName: "c" }]));
+    // Whatever follows the name, in one string or several, and out of code.
+    ...["UNIQUE", "PRIMARY KEY", "CHECK (b > 0)", "DEFAULT 1", "or anything", "\\n"].flatMap((after) => [
+      `ALTER TABLE a ADD b int REFERENCES c ${after};`, `run("CREATE TABLE a (d int, "\n  "b int REFERENCES c ${after})")`, `- b: int REFERENCES c ${after}`,
+    ]),
+    "| b | int | REFERENCES c(id) |", "- b: int references c (id, \"d e\")", "b references c\n( id )", "The change REFERENCES c.", "One that REFERENCES c. Another one.", "CREATE TYPE t AS (a int REFERENCES c);",
+    "| b | -- | REFERENCES c |", "`a--` REFERENCES c", "'--' REFERENCES c", "\"--\" REFERENCES c", "\"d int, -- e\\n b int REFERENCES c\"", "\"d text DEFAULT 'http://x', b int REFERENCES c\"",
+    "\"d int,\\nREFERENCES c\"", "\"d int,\\r\\n\\tREFERENCES c\"", "\"d int,\\rREFERENCES c\"",
+    "Files of src/* REFERENCES c and lib/*/d", "/* d REFERENCES c", "/* d /* e */ REFERENCES c", "'/**//**/REFERENCES c", "GET /* serves d.\n\t \nREFERENCES c; */5", "/* d */ REFERENCES c /* e */", "```sql\nCREATE TABLE a (b text DEFAULT 'references c or d');\n```",
+  ])("reads the one of %j", (content) => expect(keys(content)).toEqual([{ name: "c", parts: ["c"] }]));
 
   it.each([
-    "ALTER TABLE statements are run by hand, one that REFERENCES c;", "CREATE TYPE t AS (a int REFERENCES c);", "CREATE TABLE a (my_REFERENCES c, $REFERENCES c);",
-    "It references users.", "The mark `b int`references users;", "CREATE VIEW v AS SELECT 1 REFERENCES a;", "The ALTER TABLE a ADD step references the runbook;",
-    "ALTER TABLE a ADD b int; The change REFERENCES c.", "ALTER TABLE a ADD b int -- REFERENCES c\n;", "CREATE TABLE a (éREFERENCES c);",
-    "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).", "```sql\nCREATE TABLE a (b text DEFAULT 'references c or d');\n```",
-    "ALTER TABLE a ADD b text DEFAULT 'references c or d';", "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```",
-  ])("reads none in %j", (content) => expect(foreignKeyTables(content)).toEqual([]));
+    ["REFERENCES the (id)", "the"], ["REFERENCES theme", "theme"], ["REFERENCES a, b", "a"], ["REFERENCES users.id", "users.id"], ["REFERENCES \"$d\"", undefined], ["REFERENCES `d`", "d"], ["REFERENCES [d]", "d"],
+  ])("reads in %j the table %j", (content, name) => expect(keys(content).map((key) => key.name)).toEqual(name === undefined ? [] : [name]));
+
+  it.each([
+    "the", "this", "that", "these", "those", "its", "their", "each", "every", "any", "all", "an", "no", "and", "or", "to", "from", "in", "on", "of", "for", "with", "by", "is", "are",
+    "clause", "clauses", "constraint", "constraints", "The", "${d}", "\" + \"d", "` + `d",
+  ])("reads no table before %j", (word) => expect(keys(`CREATE TABLE a (b int REFERENCES ${word} x); references ${word} x`)).toEqual([]));
+
+  it.each([
+    "ALTER TABLE statements are run by hand, one that references c;", "CREATE TYPE t AS (a int references c);", "CREATE TABLE a (my_REFERENCES c, $REFERENCES c);",
+    "It references users.", "References users.", "It references c, then `d`.", "It references c; CREATE TABLE a (b int);", "CREATE VIEW v AS SELECT 1 references c;", "The mark `b int`references users;", "The ALTER TABLE a ADD step references the runbook;", "It references c (its (owner)).", "It references c ().", "It references c (d",
+    "ALTER TABLE a ADD b int; The change references c.", "ALTER TABLE a ADD b int -- REFERENCES c\n;", "CREATE TABLE a (éREFERENCES c);", "// REFERENCES c", "a: // REFERENCES c", "REFERENCES",
+    "```ts\n// references users\n/* references users */\n * It references the users.\n```", "It references users (their owner).",
+    "```sql\nCREATE TABLE a (b int /* one\nREFERENCES c (id) */);\n```", "(/* REFERENCES c */", "/* d\n\te\n REFERENCES c */", "a,/* REFERENCES c */", "a;/* REFERENCES c */", ")/* REFERENCES c */",
+  ])("reads none in %j", (content) => expect(keys(content)).toEqual([]));
 });
 
 it("ends a declaration at the first semicolon there is, once a search found none out of a string", () => {
@@ -96,8 +118,9 @@ it("ends a declaration at the first semicolon there is, once a search found none
 // Read again for each mark, these texts would take minutes: the test would end by its time.
 it.each([
   ["comments never closed", `CREATE TABLE a (${"/* b ".repeat(200_000)}`], ["comments, the first one alone closed", `CREATE TABLE a (/* b */${"/* b ".repeat(200_000)}`],
+  ["comments after a written line end", "\\nCREATE TABLE a -- ".repeat(20_000)], ["comments never closed after a key", "REFERENCES the /* a ".repeat(100_000)],
   ["changes of tables that nothing ends", "ALTER TABLE a ADD b int\n".repeat(50_000)],
 ])("reads once a text of many %s", (_, content) => {
-  expect(foreignKeyTables(content)).toEqual([]);
+  expect(Array.from(foreignKeyTables(content))).toEqual([]);
   expect([...dataModelStatements(content)]).toEqual([]);
 });

@@ -134,10 +134,13 @@ describe("the rules on a schema", () => {
   const wrap = fc.constantFrom<readonly [string, string, string?]>(
     ["", ";"], ["", ""], ["op.execute(\"", "\")"], ["op.execute(\"", "\")", "\"\n  \""], ["sql = \"", ";\";", "\" +\n  \""], ["await db.query('", "')", "' +\n  '"], ["op.execute(\"\"\"", "\"\"\")"], ["await db.query('", "')"], ["db.query(`", "`);"], ["EXECUTE '", "';"],
     ["The team's `", "` stays."], ["The user's table: ", "."],
+    ["- ", ""], ["| ", " |"], ["run(\"BEGIN;\\n", ";\\n\")"],
   );
+  /** What may stand after the table of a key, in SQL or not. */
+  const follows = fc.constantFrom(" (id)", "", " UNIQUE", " PRIMARY KEY", " CHECK (k > 0)", " DEFAULT 1", " ON DELETE CASCADE", " NOT NULL", " or any word", " -- its owner\n", "(id)");
   const options = fc.constantFrom("", ", n text", ", n int -- the user's\n", ", \"m\" int", ", n int /* one; two */");
   const TABLES = ["users", "teams", "members", "Orders", "s.items"];
-  const column = fc.oneof(options, fc.constantFrom(...TABLES).map((table) => `, k int REFERENCES ${table} (id)`), fc.constant(", k status"));
+  const column = fc.oneof(options, fc.tuple(fc.constantFrom(...TABLES), follows).map(([table, after]) => `, k int REFERENCES ${table}${after}`), fc.constant(", k status"));
   const columns = fc.array(column, { maxLength: 4 }).map((drawn) => drawn.join(""));
   /** Every table once, in any order, and a type that a column names; each holds keys to the others. */
   const schema = fc.tuple(
@@ -161,8 +164,8 @@ describe("the rules on a schema", () => {
 
   it("refuse a key to a table that no statement declares, and a type that nothing names", async () => {
     const holder = fc.constantFrom("CREATE TABLE lost (id int, ", "ALTER TABLE users ADD FOREIGN KEY (k) ");
-    await fc.assert(fc.property(schema, layout, fc.nat(TABLES.length), wrap, holder, (statements, how, at, [before, after, cut = ""], held) => {
-      const key = held.startsWith("ALTER") ? `${held}${cut}REFERENCES nowhere (id)` : `${held}${cut}k int REFERENCES nowhere (id))`;
+    await fc.assert(fc.property(schema, layout, fc.nat(TABLES.length), wrap, holder, follows, (statements, how, at, [before, after, cut = ""], held, next) => {
+      const key = held.startsWith("ALTER") ? `${held}${cut}REFERENCES nowhere${next}` : `${held}${cut}k int REFERENCES nowhere${next})`;
       const lost = [`${before}${key}${after}`, `${before}CREATE TYPE alone AS (a int)${after}`];
       const content = laidOut([...statements.slice(0, at), ...lost, ...statements.slice(at)], how);
       expect(checkFKReferencesExist(content, "data_model").map(({ offendingContent }) => offendingContent), content).toEqual(["REFERENCES nowhere"]);

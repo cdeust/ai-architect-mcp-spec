@@ -40,12 +40,13 @@ describe("fk_references_exist", () => {
     NOTHING_DECLARED, `${users}Each order references the user it belongs to.`, `${users}CREATE TABLE o (u int REFERENCES users(id));`,
     "CREATE TABLE IF NOT EXISTS users (id int);\nCREATE TABLE o (u int REFERENCES users);", "CREATE TABLE public.users (id int);\nCREATE TABLE o (u int references \"Users\" (id));",
     "CREATE TABLE o (u int REFERENCES users);\nCREATE TABLE users (id int)", "CREATE TABLE o (parent int REFERENCES o);", "CREATE TABLE Users (id int);\nCREATE TABLE o (u int REFERENCES users);",
-    `${users}CREATE TABLE o (u int, -- references nothing yet\n note text DEFAULT 'references ghosts or not', x int /* REFERENCES\n ghosts */);`,
+    `${users}CREATE TABLE o (u int, -- references nothing yet\n note text DEFAULT 'references the ghosts', x int /* REFERENCES\n ghosts */);`,
     `${users}CREATE TABLE o (preferences ghosts, references_ ghosts);`, "ALTER TABLE o ADD FOREIGN KEY (u) REFERENCES ghosts;", "CREATE VIEW v AS SELECT 1;",
     "CREATE TYPE status AS ENUM ('a');\nALTER TABLE o ADD FOREIGN KEY (u) REFERENCES ghosts;",
     `${users}CREATE TABLE o (note text DEFAULT 'it references the user', u int REFERENCES users);`,
     `${users}ALTER TABLE users ADD COLUMN n int; Each order references ghosts, by its number.`,
     `${users}ALTER TABLE users ADD note text DEFAULT 'a;b'; Each order references ghosts, by its number.`,
+    `${users}| user | uuid | REFERENCES users.id |`, `${users}Every REFERENCES clause names a table; the key REFERENCES users. Ghosts have none.`,
   ])("finds none in %j", (content) => expect(foreign(content)).toEqual([]));
 
   it.each([
@@ -61,6 +62,12 @@ describe("fk_references_exist", () => {
     ['sql = "CREATE TABLE o (id int, " +\n  "u int REFERENCES ghosts(id));";', ["ghosts"]],
     [`${users}ALTER TABLE users ADD a int REFERENCES ghosts, ADD note text DEFAULT 'ALTER TABLE x ADD y';\nALTER TABLE users ADD b int REFERENCES spirits;`, ["ghosts", "spirits"]],
     [`${users}ALTER TABLE users ADD a int -- one; two\n REFERENCES ghosts, ADD c int /* three; four */ REFERENCES spirits;`, ["ghosts", "spirits"]],
+    // Whatever follows the name, and out of code.
+    ...["UNIQUE", "PRIMARY KEY", "CHECK (u > 0)", "DEFAULT 1"].flatMap((after): [string, string[]][] => [
+      [`\`\`\`sql\n${users}ALTER TABLE users ADD COLUMN g int REFERENCES ghosts ${after};\n\`\`\``, ["ghosts"]], [`run("CREATE TABLE users (id int, "\n  "g int REFERENCES ghosts ${after})")`, ["ghosts"]],
+    ]),
+    [`${users}| user_id | uuid | REFERENCES ghosts(id) |`, ["ghosts"]], [`${users}- user_id: uuid NOT NULL REFERENCES ghosts(id)`, ["ghosts"]], [`${users}- user_id: uuid references ghosts (id)`, ["ghosts"]],
+    [`run("CREATE TABLE users (n text DEFAULT 'http://x', "\n  "u text DEFAULT 'http://x', g int REFERENCES ghosts (id))")`, ["ghosts"]],
   ])("finds the tables %j never creates", (content, names) => {
     expect(checkFKReferencesExist(content, "data_model")).toEqual(names.map((name) => expect.objectContaining({
       rule: "fk_references_exist", sectionType: "data_model", offendingContent: `REFERENCES ${name}`,

@@ -28,12 +28,15 @@
  */
 import { codeRanges, type CodeRange } from "../utils/code-ranges.js";
 
-const BLANK = String.raw`(?:\s|--(?:(?!\bCREATE\b)[^\n])*\n|\/\*(?:(?!\*\/|\bCREATE\b)[\s\S])*\*\/)`;
+/** Where a word starts: after what no word holds, or after a line end that a string of a program writes `\n`. */
+const WORD_START = String.raw`(?:(?<![\p{L}\p{N}_$])|(?<=\\[nrt]))`;
+const CREATE = String.raw`${WORD_START}CREATE\b`;
+const BLANK = String.raw`(?:\s|--(?:(?!${CREATE})[^\n])*\n|\/\*(?:(?!\*\/|${CREATE})[\s\S])*\*\/)`;
 /** `words` with each space between them written as SQL reads it: one blank or more. */
 const sql = (words: string): string => words.replaceAll(" ", `${BLANK}+`);
 
 const NAME_PART = String.raw`(?:"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^[\]\n]+\]|[\p{L}\p{N}_$]+)`;
-const NO_CREATE = String.raw`(?!\bCREATE\b)`;
+const NO_CREATE = String.raw`(?!${CREATE})`;
 /** A quoted name that does not hold the word: from inside another, a comment may hide a quote (`"CREATE TABLE x --"`), and each `CREATE` would read through all the next ones. */
 const QUOTED = String.raw`"(?:${NO_CREATE}[^"\n])+"|\x60(?:${NO_CREATE}[^\x60\n])+\x60|\[(?:${NO_CREATE}[^[\]\n])+\]`;
 const nameWith = (blank: string, next: string): string => String.raw`${NAME_PART}(?:${blank}*\.${blank}*${next})*`;
@@ -58,14 +61,13 @@ const UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s
 
 const DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
 /** `CREATE`, whether it starts a statement (`alone`), then its declaration as a lookahead, so that each `CREATE` of the text is tried whatever the one before it read. */
-const DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\p{L}\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
+const DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\p{L}\n]*)(?<alone>)|)${CREATE}(?=(?<rest>${DECLARATION}))`, "gimu");
 const NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
 
 /** What may end a statement, or hide the semicolon that would: a comment, by the mark that opens it, a string or a quoted name. */
 const MARK_RE = /--[^\n]*|\/\*|'[^'\n]*'|"[^"\n]*"|;/g;
 /** A comment, a string or a quoted name of a statement; a comment never closed holds the rest of it. */
-const HIDDEN = String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"`;
-const HIDDEN_RE = new RegExp(HIDDEN, "g");
+const HIDDEN_RE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"/g;
 
 /**
  * Gives the offset after the semicolon that ends the statement whose text goes
@@ -186,16 +188,19 @@ export function schemaDeclarations(content: string): SchemaDeclaration[] {
 /** `text` with a blank for each comment, string and quoted name: the words of the statement alone. */
 export const statementWords = (text: string): string => text.replace(HIDDEN_RE, " ");
 
-/** A table a foreign key names. */
-const REFERENCE = String.raw`(?<![\p{L}\p{N}_$])REFERENCES\s+(${PLAIN_NAME})`;
-/** The same with what may follow it in a key and does not in a sentence. */
-const KEY = String.raw`${REFERENCE}(?=[^\S\n]*(?:[(),;'"\x60\n]|$)|\s+(?:ON|MATCH|NOT|NULL|DEFERRABLE|INITIALLY)\b)`;
-/** A table a key of a table names, or a comment, a string or a quoted name of it, which holds none. */
-const DECLARED_KEY_RE = new RegExp(`${REFERENCE}|${HIDDEN}`, "giu");
-/** A key in the text of a table, in a string or not, or a comment. */
-const HELD_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)`, "giu");
-/** A key out of one, or a comment, line by line. */
-const OTHER_KEY_RE = new RegExp(String.raw`${KEY}|(?:--|\/\/)[^\n]*|\/\*(?:(?!\*\/)[^\n])*`, "giu");
+/** Between names, the only words that are no table: those of a sentence about keys, and what stands where a program puts a name together. */
+const NO_TABLE = String.raw`(?:the|this|that|these|those|its|their|each|every|any|all|an|no|and|or|to|from|in|on|of|for|with|by|is|are|clauses?|constraints?)\b|\$|["\x60][^\p{L}\p{N}_]`;
+/** The columns a key names, between parentheses. */
+const KEY_COLUMNS = String.raw`\s*\(\s*${NAME_PART}(?:\s*,\s*${NAME_PART})*\s*\)`;
+/** A name with no blank around its dots: the one that ends a sentence starts no other part. */
+const KEY_NAME = String.raw`${NAME_PART}(?:\.${NAME_PART})*`;
+/** `REFERENCES` and a table, with its columns or not. */
+const KEY = String.raw`${WORD_START}(?<word>REFERENCES)\s+(?=(?<columns>${KEY_NAME}${KEY_COLUMNS})|(?!${NO_TABLE}))(?<table>${KEY_NAME})`;
+/** A comment to the end of its line, or before it to what may end the string or the cell that holds it; the slashes of an address, or after a star, open none. */
+const LINE_COMMENT = String.raw`(?:--|(?<![:*])\/\/)(?:(?!\\n)[^\n'"\x60|])*`;
+/** A comment that is closed before a blank line; the mark inside a path (`src/*`) opens none. */
+const BLOCK_COMMENT = String.raw`(?<![^\s(),;])\/\*(?:(?!\*\/|\/\*|\n[^\S\n]*\n)[\s\S])*\*\/`;
+const KEY_RE = new RegExp(`${KEY}|${LINE_COMMENT}|${BLOCK_COMMENT}`, "giu");
 const ALTERATION_RE = new RegExp(String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${PLAIN_NAME}\s+ADD\b`, "giu");
 
 /** The statements of `content` that add to a table, in order, each read from the end of the one before; one without a semicolon goes on to the end. */
@@ -210,27 +215,23 @@ function* alterations(content: string): Generator<CodeRange> {
 }
 
 /**
- * The tables the foreign keys of `content` name: in the declarations of its
- * tables, in the statements that alter one, and in any other code. A sentence
- * that "references the user" is none of them. The text of a table is read both
- * ways, since the strings of a program may cut a statement anywhere: what
- * looks like a string of the table may hold the rest of it, or the next one.
+ * The tables the foreign keys of `content` name, in order. Every `REFERENCES`
+ * and a name is one, wherever it stands and whatever follows, but in a comment,
+ * before a word that names no table (NO_TABLE), and in a sentence: out of
+ * code, of a table and of a statement that alters one, in small letters and
+ * without columns ("each order references users").
  */
-export function foreignKeyTables(content: string): { readonly name: string; readonly ownName: string }[] {
-  const tables = schemaDeclarations(content).filter(({ kind }) => kind === "table");
-  const inTable = within(tables.map(({ start, text }) => ({ start, end: start + text.length })));
-  const altered = within([...alterations(content)]);
-  const inCode = within(codeRanges(content));
-  const declared = tables.flatMap(({ text }) => {
-    // Each key once, by its place.
-    const keys = new Map([DECLARED_KEY_RE, HELD_KEY_RE].flatMap((pattern) => Array.from(text.matchAll(pattern), ({ 1: written, index }) => [index, written])));
-    return Array.from(keys.values());
-  });
-  const others = Array.from(content.matchAll(OTHER_KEY_RE))
-    .filter(({ index }) => !inTable(index) && [altered(index), inCode(index)].includes(true))
-    .map(([, written]) => written);
-  return [...declared, ...others].filter((written) => written !== undefined).map((written) => {
-    const parts = nameParts(written);
-    return { name: parts.join("."), ownName: parts.at(-1)! };
-  });
+export function* foreignKeyTables(content: string): Generator<{ readonly name: string; readonly parts: readonly string[] }> {
+  const holders = [
+    schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ start, text }) => ({ start, end: start + text.length })),
+    [...alterations(content)],
+    codeRanges(content),
+  ].map(within);
+  for (const { index, groups } of content.matchAll(KEY_RE)) {
+    const { word, columns, table } = groups!;
+    if (table === undefined) continue;
+    if (word !== "REFERENCES" && columns === undefined && !holders.some((holds) => holds(index))) continue;
+    const parts = nameParts(table);
+    yield { name: parts.join("."), parts };
+  }
 }

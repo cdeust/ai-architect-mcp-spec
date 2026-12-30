@@ -64,8 +64,9 @@ export function checkFKReferencesExist(
 ): HardOutputRuleViolation[] {
   const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
   if (tables.size === 0) return [];
-  return foreignKeyTables(content)
-    .filter(({ ownName }) => !tables.has(ownName.toLowerCase()))
+  // A document also writes the column after the table: `REFERENCES users.id`.
+  return Array.from(foreignKeyTables(content))
+    .filter(({ parts }) => !parts.some((part) => tables.has(part.toLowerCase())))
     .map(({ name }) => makeViolation(
       "fk_references_exist",
       sectionType,
