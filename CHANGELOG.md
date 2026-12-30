@@ -11,7 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **The README says what the verifier finds, shows it on one example, and gives the two commands that install it.** What it held besides is under `docs/`, each fact in one place: `how-it-works.md`, `capabilities.md`, `planning-protocol.md`, `playbook.md`, `install.md`, `limits.md` and `how-a-change-gets-in.md`. `docs/README.md` leads to them.
 - **One picture on the README, `docs/diagrams/spec-hero.svg`**, of the same example. A test replays `docs/examples/password-reset.jsonl` with the packaged verifier and refuses a README that shows another document or another answer; the generator refuses a picture whose words the README does not hold (`EXAMPLE_NOT_HELD`).
 - **The other pictures say a few words per step** (`short`, refused when it is absent), and the page under each says the rest in full. `spec-playbook.svg` is gone: the table of `docs/playbook.md` holds the same facts.
-- **Install documents the route that was missing**: `claude mcp add` with the `verifier` profile, which needs no `npm ci`.
+- **Install documents the route that was missing**: `claude mcp add` with the `verifier` profile, for all the projects of the user (`--scope user`), which needs no `npm ci`.
 - **What was out of date and is corrected.** The complete hosted run of 30 December 2026 in architect-os (#454, #455, #457, #458) stands among the live runs, and roadmap P-3 is closed. Three links of `.bestpractices.json` pointed to sections the README did not have.
 
 ### Pictures that the code holds to

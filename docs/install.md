@@ -4,7 +4,7 @@
 
 It offers two tools, `validate_prd_section` and `validate_prd_document`, and makes zero model calls. It needs Node.js 20.19 or later and no install step: the [smoke test](../scripts/smoke-portable-hosts.mjs) starts it from a read-only folder that holds `index.js` and `package.json` alone.
 
-- **Claude Code**: the two commands of the [README](../README.md#install). `claude mcp list` then shows `spec-verifier` as connected.
+- **Claude Code**: the two commands of the [README](../README.md#install), typed in the same folder. `--scope user` offers the verifier in all your projects; without it, Claude Code keeps it for the folder where you typed the command. `claude mcp list` then shows `spec-verifier` as connected.
 - **Codex and Gemini CLI**: the checked-in manifests start it. [Codex manifest](../.codex-plugin/plugin.json) · [Gemini CLI manifest](../gemini-extension.json)
 - **Any other stdio MCP host**: clone the repository and have the host start `node /absolute/path/to/ai-architect-mcp-spec/mcp-server/index.js --profile verifier`.
 

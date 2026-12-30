@@ -276,5 +276,5 @@ test("the example of the README is what the packaged verifier answers", () => {
   assert.equal(violations.map(({ message }) => message).join("\n"), said);
 
   assert.ok(text(INSTALL).includes(`\nnode ai-architect-mcp-spec/mcp-server/index.js --profile verifier < ai-architect-mcp-spec/docs/examples/password-reset.jsonl\n`));
-  assert.ok(readme.includes(`\nclaude mcp add spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier\n`));
+  assert.ok(readme.includes(`\nclaude mcp add --scope user spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier\n`));
 });

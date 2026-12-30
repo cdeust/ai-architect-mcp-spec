@@ -44,7 +44,7 @@ You need Git, Node.js 20.19 or later, and an MCP host. With Claude Code:
 
 ```bash
 git clone https://github.com/cdeust/ai-architect-mcp-spec.git
-claude mcp add spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier
+claude mcp add --scope user spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier
 ```
 
 Then ask Claude: *Check docs/my-spec.md with spec-verifier.* [Other hosts, and the full workflow](docs/install.md)
