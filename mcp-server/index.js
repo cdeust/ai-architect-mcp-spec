@@ -39955,7 +39955,7 @@ var INDEXED = sql(String.raw`ON (?:ONLY )?(?<on>${NAME})(?: USING ${NAME})?${OPE
 var WORDS = String.raw`(?:${BLANK}|${NO_CREATE}[\p{L}\p{N}_$.]|${QUOTED})*`;
 var UNREAD = String.raw`(?=${WORDS}(?:(?=--|\/\*)(?!${BLANK})|["\x60[](?<=\.\s*.)(?!\s)))`;
 var DECLARATION = sql(String.raw` ${MODIFIERS}(?:(?<kind>TABLE|TYPE|ENUM|VIEW) ${IF_NEW}(?<name>${NAME})(?:(?<start>${START})|${UNREAD}(?<unread>)|${BLANK}*(?=;)(?<end>)|)|INDEX (?:CONCURRENTLY )?${IF_NEW}(?:(?:(?<index>${NAME}) )?${INDEXED}|(?<bare>${NAME})(?:(?<columns>${OPENS})|${UNREAD}(?<hidden>)|)))`);
-var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\S\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
+var DECLARATION_RE = new RegExp(String.raw`(?:(?<=(?:^|;)[^\p{L}\n]*)(?<alone>)|)\bCREATE(?=(?<rest>${DECLARATION}))`, "gimu");
 var NAME_PART_RE = new RegExp(`${BLANK}|(${NAME_PART})`, "giu");
 var MARK_RE = /--[^\n]*|\/\*|'[^'\n]*'|"[^"\n]*"|;/g;
 var HIDDEN = String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"`;
@@ -40036,21 +40036,14 @@ function* dataModelStatements(content) {
 function schemaDeclarations(content) {
   const all = Array.from(headers(content));
   const nextMark = markReader(content);
-  const declarations = [];
-  for (let at = 0; at < all.length; ) {
-    const { kind, parts, start, headerEnd } = all[at];
+  return all.map(({ kind, parts, start, headerEnd }, at) => {
+    const next = all[at + 1]?.start ?? content.length;
     let mark = nextMark(headerEnd);
-    at += 1;
-    while (mark !== void 0 && !mark.ends && mark.start < (all[at]?.start ?? content.length)) {
-      while (at < all.length && all[at].start < mark.end)
-        at += 1;
+    while (mark !== void 0 && !mark.ends && mark.end < next)
       mark = nextMark(mark.end);
-    }
-    const next = all[at]?.start ?? content.length;
     const end = mark?.ends ? Math.min(mark.end, next) : next;
-    declarations.push({ kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: content.slice(start, end) });
-  }
-  return declarations;
+    return { kind, name: parts.join("."), ownName: parts.at(-1), start, headerEnd, text: content.slice(start, end) };
+  });
 }
 var statementWords = (text4) => text4.replace(HIDDEN_RE, " ");
 var REFERENCE = String.raw`(?<![\p{L}\p{N}_$'"])REFERENCES\s+(${PLAIN_NAME})`;
@@ -40085,14 +40078,18 @@ function foreignKeyTables(content) {
 // packages/core/dist/domain/security-terms.js
 var EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
 var OTHER_CAPITALS = { k: "\u212A", i: "\u0130" };
-var anyCase = (letters, others = {}) => Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${others[letter] ?? ""}]`).join("");
+var anyCase = (letters) => Array.from(letters, (letter) => `[${letter}${letter.toUpperCase()}${OTHER_CAPITALS[letter] ?? ""}]`).join("");
+var writings = (word) => [word, word[0].toUpperCase() + word.slice(1), word.toUpperCase()];
 function term(keyword, ordinary = "") {
   const letters = keyword.toLowerCase();
-  const holders = ordinary.split(/\s+/).filter(Boolean).map((word) => {
+  const endings = /* @__PURE__ */ new Map();
+  for (const word of ordinary.split(/\s+/).filter(Boolean)) {
     const at = word.indexOf(letters);
-    return `(?<=${EDGE}${anyCase(word.slice(0, at))})${anyCase(word.slice(at))}${EDGE}`;
-  });
-  const written = anyCase(letters, OTHER_CAPITALS);
+    for (const written2 of writings(word))
+      endings.set(written2.slice(0, at), [...endings.get(written2.slice(0, at)) ?? [], written2.slice(at)]);
+  }
+  const holders = Array.from(endings, ([before, after]) => `(?<=${EDGE}${before})(?:${after.join("|")})${EDGE}`);
+  const written = anyCase(letters);
   return { keyword, pattern: holders.length === 0 ? written : `(?!${holders.join("|")})${written}` };
 }
 var SECURITY_TERMS = [
