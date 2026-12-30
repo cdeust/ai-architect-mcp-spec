@@ -1,6 +1,6 @@
 /** What a rule reads of a schema; the claims made of it are tested in @prd-gen/verification (data-model-statements.test.ts). */
 import { describe, expect, it } from "vitest";
-import { dataModelStatements, foreignKeyTables, schemaDeclarations, statementWords } from "../index.js";
+import { dataModelStatements, foreignKeyTables, namedTables, schemaDeclarations, statementWords } from "../index.js";
 
 const read = (content: string) => schemaDeclarations(content).map(({ kind, name, ownName, text }) => [kind, name, ownName, text]);
 
@@ -61,6 +61,10 @@ it.each([
   ["CREATE TABLE ${s}.a (b int);", "${s}.a", "a"], ["CREATE TABLE ${s}_a (b int);", "${s}_a", "${s}_a"], ["```sql\nCREATE TABLE ${s.t(1)}.a;\n```", "${s.t(1)}.a", "a"],
 ])("reads in %j the name a program puts together", (content, name, ownName) => {
   expect(schemaDeclarations(content)).toEqual([expect.objectContaining({ name, ownName })]);
+});
+
+it("knows the tables that a sentence names, beside those declared", () => {
+  expect(Array.from(namedTables("Migration 001 runs CREATE TABLE s.Users. No CREATE TYPE kind stays.\n```sql\nCREATE TABLE a (b int);\nCREATE VIEW v AS SELECT 1;\n```"))).toEqual(["users", "a"]);
 });
 
 describe("statementWords", () => {

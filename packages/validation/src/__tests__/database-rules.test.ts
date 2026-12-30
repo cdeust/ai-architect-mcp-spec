@@ -48,11 +48,14 @@ describe("fk_references_exist", () => {
     `${users}ALTER TABLE users ADD note text DEFAULT 'a;b'; Each order references ghosts, by its number.`,
     ...["users.id", "`users.id`", "`users(id)`", "`users (id)`", "`public.users`"].map((name) => `${users}| user | uuid | REFERENCES ${name} |`),
     `${users}\`orders.user_id\` references \`users.id\` (uuid), \`tenant_id\` (text) and references [FR-001](requirements).`, "The schema does not change. No CREATE TABLE is needed. `orders.user_id` already references `users`.", "```ts\nrun(`CREATE TABLE ${s}.users (id int)`);\nrun(`CREATE TABLE ${s}.o (u int REFERENCES users (id))`);\n```",
+    ...["The users table exists already: migration 001 runs CREATE TABLE users.", "- CREATE TABLE users is in migration 001.", "### CREATE TABLE users", "Migration 001 runs CREATE TABLE public.users. It stays."].map((known) =>
+      `${known}\n\n\`\`\`sql\nCREATE TABLE o (id int, u int REFERENCES users (id));\n\`\`\``),
+    "No CREATE TABLE statements (see `001.sql`). `orders.user_id` already references `users`.", "The CREATE TABLE o (migration 003) is unchanged. Each row references `tenant_id`.",
     "SELECT run($$CREATE TABLE users (id int);$$);\nCREATE TABLE o (u int REFERENCES users (id));", `${users}Every REFERENCES clause names a table; the key REFERENCES users. Ghosts have none.`,
   ])("finds none in %j", (content) => expect(foreign(content)).toEqual([]));
 
   it.each([
-    [`${users}CREATE TABLE o (u int REFERENCES ghosts(id));`, ["ghosts"]], [`${users}CREATE TABLE o (u int REFERENCES public.ghosts, v int references "more ghosts")`, ["public.ghosts", "more ghosts"]],
+    [`${users}CREATE TABLE o (u int REFERENCES ghosts(id));`, ["ghosts"]], [`${users}CREATE TABLE o (u int REFERENCES public.ghosts, v int REFERENCES "more ghosts")`, ["public.ghosts", "more ghosts"]],
     [`${users}ALTER TABLE users ADD CONSTRAINT fk FOREIGN KEY (g) REFERENCES ghosts;`, ["ghosts"]],
     [`${users}ALTER TABLE IF EXISTS ONLY public.users\n ADD FOREIGN KEY (g) REFERENCES ghosts\n`, ["ghosts"]],
     [`${users}CREATE VIEW ghosts AS SELECT 1;CREATE TABLE o (u int REFERENCES ghosts);`, ["ghosts"]],

@@ -129,7 +129,7 @@ export {
 } from "./domain/agent.js";
 
 // What a section states: its schema declarations and its security terms
-export { dataModelStatements, foreignKeyTables, schemaDeclarations, statementWords, type SchemaDeclaration } from "./domain/data-model-statements.js";
+export { dataModelStatements, foreignKeyTables, namedTables, schemaDeclarations, statementWords, type SchemaDeclaration } from "./domain/data-model-statements.js";
 export { securityMentions, securityTerm, type SecurityMention } from "./domain/security-terms.js";
 
 // Utils

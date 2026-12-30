@@ -109,22 +109,22 @@ const nameParts = (written: string): string[] =>
 type SchemaKind = "table" | "type" | "index" | "view";
 const KIND_OF: Readonly<Record<string, SchemaKind>> = { TABLE: "table", TYPE: "type", ENUM: "type", VIEW: "view" };
 
-/** Where a declaration starts, its kind, its name as parts and its header: `CREATE` to the start of what it declares. */
+/** Where a `CREATE` starts, its kind, its name as parts, its header, from `CREATE` to the start of what it declares, and whether it declares: a mention in prose that starts nothing does not. */
 interface SchemaHeader {
+  readonly declares: boolean;
   readonly kind: SchemaKind;
   readonly parts: readonly string[];
   readonly start: number;
   readonly headerEnd: number;
 }
 
-/** The declarations of `content`, in order: all but a mention in prose that starts nothing. An index without a name goes by its table. */
-function* headers(content: string): Generator<SchemaHeader> {
+/** Every `CREATE` of `content` with a kind and a name, in order. An index without a name goes by its table. */
+function* mentions(content: string): Generator<SchemaHeader> {
   const inCode = within(codeRanges(content));
   for (const { 0: create, index: start, groups } of content.matchAll(DECLARATION_RE)) {
     const { alone, rest, kind, name, index, on, bare, start: text, unread, end, columns, hidden } = groups!;
-    const declares = (text ?? unread ?? on ?? columns ?? hidden) !== undefined || (alone !== undefined && end !== undefined);
-    if (!declares && !inCode(start)) continue;
     yield {
+      declares: inCode(start) || (text ?? unread ?? on ?? columns ?? hidden) !== undefined || (alone !== undefined && end !== undefined),
       kind: kind === undefined ? "index" : KIND_OF[kind.toUpperCase()]!,
       parts: nameParts((name ?? index ?? on ?? bare)!),
       start,
@@ -132,6 +132,12 @@ function* headers(content: string): Generator<SchemaHeader> {
     };
   }
 }
+
+const headers = (content: string): SchemaHeader[] => Array.from(mentions(content)).filter(({ declares }) => declares);
+
+/** The tables `content` names after a `CREATE TABLE`, in small letters and without their schema: a sentence declares none, yet tells of one that exists ("migration 001 runs CREATE TABLE users"). */
+export const namedTables = (content: string): ReadonlySet<string> =>
+  new Set(Array.from(mentions(content)).filter(({ kind }) => kind === "table").map(({ parts }) => parts.at(-1)!.toLowerCase()));
 
 /**
  * The declarations of `content`, in order, each with its offsets, from
@@ -181,7 +187,7 @@ export interface SchemaDeclaration {
  * from its own.
  */
 export function schemaDeclarations(content: string): SchemaDeclaration[] {
-  const all = Array.from(headers(content));
+  const all = headers(content);
   return all.map(({ kind, parts, start, headerEnd }, at) => {
     const text = content.slice(start, all[at + 1]?.start);
     const end = statementEnds(text)(headerEnd - start);
@@ -223,8 +229,9 @@ function* alterations(content: string): Generator<CodeRange> {
  * program puts the name together (COMPOSED), before a word of a sentence
  * (SENTENCE), and in two places. In code, a table or a statement that alters
  * one: a comment. Out of them, where two dashes are a dash: a mention in small
- * letters, unless columns follow a name without quotes ("each order references
- * users").
+ * letters without columns ("each order references users"). Out of code, a
+ * mention in small letters of a quoted name ("references `users`") is a
+ * sentence too, whatever stands around it.
  */
 export function* foreignKeyTables(content: string): Generator<{ readonly name: string; readonly parts: readonly string[] }> {
   const code = codeRanges(content);
@@ -234,16 +241,18 @@ export function* foreignKeyTables(content: string): Generator<{ readonly name: s
     const inCode = within(code);
     return ranges.filter(({ start }) => !inCode(start));
   });
-  const holders = [code, ...inProse].map(within);
+  const coded = within(code);
+  const holders = inProse.map(within);
   let commentEnd = 0;
   for (const { index, groups } of content.matchAll(KEY_RE)) {
     if (index < commentEnd) continue;
     const { word, columns, table } = groups!;
-    const held = holders.some((holds) => holds(index));
+    const inCode = coded(index);
+    const held = inCode || holders.some((holds) => holds(index));
     if (table === undefined) {
       COMMENT_RE.lastIndex = index;
       if (held && COMMENT_RE.test(content)) commentEnd = COMMENT_RE.lastIndex;
-    } else if (held || word === "REFERENCES" || (columns !== undefined && !/^["\x60[]/.test(table))) {
+    } else if (inCode || word === "REFERENCES" || ((held || columns !== undefined) && !/^["\x60[]/.test(table))) {
       const parts = nameParts(table);
       yield { name: parts.join("."), parts };
     }

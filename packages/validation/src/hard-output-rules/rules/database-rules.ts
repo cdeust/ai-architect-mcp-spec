@@ -1,4 +1,4 @@
-import { foreignKeyTables, schemaDeclarations, statementWords, type HardOutputRuleViolation, type SectionType } from "@prd-gen/core";
+import { foreignKeyTables, namedTables, schemaDeclarations, statementWords, type HardOutputRuleViolation, type SectionType } from "@prd-gen/core";
 import { excerpt, findPatternViolations, makeViolation } from "./helpers.js";
 
 // Rule 6: No AnyCodable
@@ -62,8 +62,8 @@ export function checkFKReferencesExist(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
-  const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
-  if (tables.size === 0) return [];
+  if (!schemaDeclarations(content).some(({ kind }) => kind === "table")) return [];
+  const tables = namedTables(content);
   // A document also writes the column after the table, within its quotes or not: `users.id`, `users(id)`.
   return Array.from(foreignKeyTables(content))
     .filter(({ parts }) => !parts.flatMap((part) => [part, ...part.split(/[.(]/)]).some((part) => tables.has(part.trim().toLowerCase())))
