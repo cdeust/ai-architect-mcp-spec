@@ -196,12 +196,13 @@
         "mentions": "judge_reply_unreadable" }]
     },
     {
-      "id": "second-reading", "stage": "verify", "title": "A claim accepted, then refused unchanged, read again",
+      "id": "refusal-confirmation", "stage": "verify", "title": "A refusal that counts only when a majority of readings gives it",
       "status": "ready",
-      "code": [{ "path": "packages/orchestration/src/handlers/second-reading.ts", "symbol": "askSecondReading" }],
-      "tests": [{ "path": "packages/orchestration/src/__tests__/second-reading.test.ts",
-        "title": "is read again on the same document, and the Define is served when the second reading passes",
-        "mentions": "first_readings" }]
+      "code": [{ "path": "packages/orchestration/src/handlers/refusal-confirmation.ts", "symbol": "confirmRefusals" },
+        { "path": "packages/orchestration/src/handlers/verification-report.ts", "symbol": "renderReadings" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/refusal-confirmation.test.ts",
+        "title": "is read again on the same document, and the Define is served without a revision when two readings accept it",
+        "mentions": "refusal_readings" }]
     },
     {
       "id": "policy-skills", "stage": "verify", "title": "The policies of your organization applied",

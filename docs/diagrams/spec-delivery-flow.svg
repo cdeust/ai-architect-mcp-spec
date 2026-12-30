@@ -132,10 +132,10 @@ label = 19 mono
 <text x="250" y="1758" data-type-role="brick-text" font-size="20" fill="#261d17">A judge asked again when its reply cannot be</text>
 <text x="250" y="1785" data-type-role="brick-text" font-size="20" fill="#261d17">read</text>
 </g>
-<g id="cap-second-reading"><title>second-reading</title>
+<g id="cap-refusal-confirmation"><title>refusal-confirmation</title>
 <g class="badge" data-status="ready"><rect x="147" y="1801" width="20" height="22" rx="5" fill="#0a693c" stroke="#0a693c" stroke-width="2"/><text x="177" y="1818" data-type-role="badge" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="19" font-weight="600" fill="#0a693c">ready</text></g>
-<text x="250" y="1818" data-type-role="brick-text" font-size="20" fill="#261d17">A claim accepted, then refused unchanged,</text>
-<text x="250" y="1845" data-type-role="brick-text" font-size="20" fill="#261d17">read again</text>
+<text x="250" y="1818" data-type-role="brick-text" font-size="20" fill="#261d17">A refusal that counts only when a majority of</text>
+<text x="250" y="1845" data-type-role="brick-text" font-size="20" fill="#261d17">readings gives it</text>
 </g>
 <g id="cap-policy-skills"><title>policy-skills · requirements-design p. 15</title>
 <g class="badge" data-status="ready"><rect x="147" y="1861" width="20" height="22" rx="5" fill="#0a693c" stroke="#0a693c" stroke-width="2"/><text x="177" y="1878" data-type-role="badge" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="19" font-weight="600" fill="#0a693c">ready</text></g>
