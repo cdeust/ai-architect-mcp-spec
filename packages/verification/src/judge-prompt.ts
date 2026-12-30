@@ -224,13 +224,17 @@ function claimBlock(claim: JudgeRequest["claim"]): string[] {
  * these rules a claim that names existing code reads as one that "depends on
  * an external factor", and an incomplete list reads as a proof of absence.
  * Code the claim takes for granted and no excerpt shows stays unproven: the
- * drafter then removes the name or says the change creates it.
+ * drafter then removes the name or says the change creates it. One word,
+ * "shown", divides the names between the first rule and the third, whichever
+ * excerpt shows them: when the first said "lists or states" and the third
+ * "does not show", a judge set aside a file because only the accepted request
+ * stated it (architect-os run 52637433064, FR-008 and AC-015).
  */
 function codebaseRules({ codebase_excerpts }: JudgeRequest["context"]): string[] {
   return codebase_excerpts.length === 0 ? [] : [
-    "- A file or declaration that <codebase_context> lists or states exists: relying on it is no reason for INCONCLUSIVE.",
-    "- <codebase_context> is incomplete: that it does not show a name proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file or declaration <codebase_context> does not show gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
+    "- A file or declaration is shown when <codebase_context> lists it or states it, in the observations of the code or in the accepted request: either is enough. What is shown exists: relying on it is no reason for INCONCLUSIVE.",
+    "- <codebase_context> is incomplete: that a name is not shown proves nothing, and is no reason for FAIL.",
+    "- A claim that takes for existing a file or declaration that is not shown, neither listed nor stated by the observations or by the accepted request, gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
   ];
 }
 
