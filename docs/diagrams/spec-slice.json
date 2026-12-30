@@ -328,7 +328,7 @@
       "record": { "repository": "cdeust/architect-os", "commit": "35ea1edded67cf077c9b3bbd06fc9ccbfda212b0",
         "path": "docs/design/journal/162-premiere-boucle-reelle-clsx.md" },
       "exercised": ["scope-review", "define-handoff", "plan-review"],
-      "not_exercised": "The record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself)."
+      "not_exercised": "The first live paired run: architect-os drove a bundle of Spec built from main, not a release (d3d0d8a9...), with real models against cdeust/clsx-aos-demo. Spec answered reviewed, with Define clear and Plan clear (claude-sonnet-5-5 drafted, claude-opus-5-5 reviewed). architect-os then ran plan, admit, step (16 of 16 acceptance criteria met, 59 s, $0.2359) and deliver, which opened clsx-aos-demo#1. The record does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself). The target declared no gate and no CI."
     },
     {
       "id": "run_mxhk7r8s_f403ym", "date": "2026-12-10", "spec_commit": "c14b87d1522cde1f40d8b6c5c6532df16548e2cb",
