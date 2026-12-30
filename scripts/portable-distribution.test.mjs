@@ -278,12 +278,16 @@ test("the example of the README is what the packaged verifier answers", () => {
   assert.ok(text(INSTALL).includes(`\nnode ai-architect-mcp-spec/mcp-server/index.js --profile verifier < ai-architect-mcp-spec/docs/examples/password-reset.jsonl\n`));
 });
 
-test("the README registers the verifier once and only after cloning succeeds", () => {
-  const block = /## Install\n[^]*?```bash\n([^]*?)\n```/.exec(text("README.md"))?.[1];
+const installBlock = /## Install\n[^]*?```bash\n([^]*?)\n```/.exec(text("README.md"))?.[1];
+
+function checkRegistration(block, platform, spawn) {
   const clone = "git clone https://github.com/cdeust/ai-architect-mcp-spec.git";
   const add = 'claude mcp add --scope user spec-verifier -- node "$PWD/ai-architect-mcp-spec/mcp-server/index.js" --profile verifier';
-  // Only these two literal commands may enter the shell. Test the connector as printed.
-  assert.deepEqual(block?.split(/(?: && \\)?\n */), [clone, add]);
+  // Check the exact connector everywhere, before deciding whether to run the Bash witness.
+  assert.equal(block, [clone + " && \\", "  " + add].join("\n"));
+  // A native Windows installation need not have Bash. System32's bash.exe can start WSL.
+  if (platform === "win32") return;
+
   const folder = "/parent with spaces";
   const script = [
     "PATH=",
@@ -294,7 +298,7 @@ test("the README registers the verifier once and only after cloning succeeds", (
     block,
   ].join("\n");
   for (const status of [1, 0]) {
-    const run = spawnSync("bash", ["--noprofile", "--norc", "-c", script, "install", folder, String(status)], {
+    const run = spawn("bash", ["--noprofile", "--norc", "-c", script, "install", folder, String(status)], {
       encoding: "utf8", env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
     });
     if (run.error) throw run.error;
@@ -304,4 +308,15 @@ test("the README registers the verifier once and only after cloning succeeds", (
     assert.deepEqual(run.stdout.split("\0"), [...calls, ""]);
     assert.equal(run.status, status, run.stderr);
   }
+}
+
+test("the README registers the verifier once and only after cloning succeeds", () => {
+  checkRegistration(installBlock, process.platform, spawnSync);
+});
+
+test("Windows checks the literal install chain without starting Bash or WSL", () => {
+  const noShell = () => { throw new Error("unexpected shell on Windows"); };
+  checkRegistration(installBlock, "win32", noShell);
+  const unguarded = installBlock.replace(" && \\", "");
+  assert.throws(() => checkRegistration(unguarded, "win32", noShell), { code: "ERR_ASSERTION" });
 });
