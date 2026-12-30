@@ -43627,10 +43627,10 @@ var SECURITY_TERMS = [
   term("JWT", [...words("jwts?"), "JWTs"]),
   term("TLS", [...words("tlsv?", "mtlsv?", "dtlsv?"), "D?TLSv"]),
   term("AES", words("aes")),
-  term("SHA", words("sha", "shasum", "hmacsha")),
+  term("SHA", [...words("shas?", "shasum", "hmacsha"), "SHAs"]),
   term("hash", words("hash(?:es|ed|ing|ers?|age|\xE9e?s?)?", "rehash(?:es|ed|ing)?", "unhashed")),
-  term("token", words("tokens?", "(?:de)?tokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
-  term("session", words("sessions?", "sessionless", "j?sessionid"))
+  term("token", words("tokens?", "tokeni[sz](?:e[ds]?|ers?|ing|ation)", "detokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
+  term("session", words("sessions?", "sessionless", "sessionid", "jsessionid"))
 ];
 function securityMentions(content) {
   return SECURITY_TERMS.flatMap(({ keyword, re: re2 }) => {
