@@ -39981,14 +39981,12 @@ function within(ranges) {
 }
 var nameParts = (written) => Array.from(written.matchAll(NAME_PART_RE)).flatMap(([, part]) => part === void 0 ? [] : [part.replace(/["\x60[\]]/g, "")]);
 var KIND_OF = { TABLE: "table", TYPE: "type", ENUM: "type", VIEW: "view" };
-function* headers(content) {
+function* mentions(content) {
   const inCode = within(codeRanges(content));
   for (const { 0: create, index: start, groups } of content.matchAll(DECLARATION_RE)) {
     const { alone, rest, kind, name: name325, index: index2, on, bare, start: text4, unread, end, columns, hidden } = groups;
-    const declares = (text4 ?? unread ?? on ?? columns ?? hidden) !== void 0 || alone !== void 0 && end !== void 0;
-    if (!declares && !inCode(start))
-      continue;
     yield {
+      declares: inCode(start) || (text4 ?? unread ?? on ?? columns ?? hidden) !== void 0 || alone !== void 0 && end !== void 0,
       kind: kind === void 0 ? "index" : KIND_OF[kind.toUpperCase()],
       parts: nameParts(name325 ?? index2 ?? on ?? bare),
       start,
@@ -39996,6 +39994,8 @@ function* headers(content) {
     };
   }
 }
+var headers = (content) => Array.from(mentions(content)).filter(({ declares }) => declares);
+var namedTables = (content) => new Set(Array.from(mentions(content)).filter(({ kind }) => kind === "table").map(({ parts }) => parts.at(-1).toLowerCase()));
 function* dataModelStatements(content) {
   const endOf = statementEnds(content);
   let from = 0;
@@ -40016,7 +40016,7 @@ function* dataModelStatements(content) {
   }
 }
 function schemaDeclarations(content) {
-  const all = Array.from(headers(content));
+  const all = headers(content);
   return all.map(({ kind, parts, start, headerEnd }, at) => {
     const text4 = content.slice(start, all[at + 1]?.start);
     const end = statementEnds(text4)(headerEnd - start);
@@ -40047,18 +40047,20 @@ function* foreignKeyTables(content) {
     const inCode = within(code2);
     return ranges.filter(({ start }) => !inCode(start));
   });
-  const holders = [code2, ...inProse].map(within);
+  const coded = within(code2);
+  const holders = inProse.map(within);
   let commentEnd = 0;
   for (const { index: index2, groups } of content.matchAll(KEY_RE)) {
     if (index2 < commentEnd)
       continue;
     const { word, columns, table: table2 } = groups;
-    const held = holders.some((holds) => holds(index2));
+    const inCode = coded(index2);
+    const held = inCode || holders.some((holds) => holds(index2));
     if (table2 === void 0) {
       COMMENT_RE.lastIndex = index2;
       if (held && COMMENT_RE.test(content))
         commentEnd = COMMENT_RE.lastIndex;
-    } else if (held || word === "REFERENCES" || columns !== void 0 && !/^["\x60[]/.test(table2)) {
+    } else if (inCode || word === "REFERENCES" || (held || columns !== void 0) && !/^["\x60[]/.test(table2)) {
       const parts = nameParts(table2);
       yield { name: parts.join("."), parts };
     }
@@ -46802,7 +46804,7 @@ function phrases(...ids) {
   }
   return out;
 }
-function* mentions(content, phrase) {
+function* mentions2(content, phrase) {
   const term2 = securityTerm(phrase);
   if (term2) {
     for (const { index: index2 } of content.matchAll(term2))
@@ -46813,7 +46815,7 @@ function* mentions(content, phrase) {
   for (let at = lowered.indexOf(phrase); at !== -1; at = lowered.indexOf(phrase, at + phrase.length))
     yield at;
 }
-var mentioned = (content, phrase) => !mentions(content, phrase).next().done;
+var mentioned = (content, phrase) => !mentions2(content, phrase).next().done;
 function matchCount(content, ids) {
   return phrases(...ids).filter((p) => mentioned(content, p)).length;
 }
@@ -46828,7 +46830,7 @@ function hasExplicitOptOut(content, topicIds) {
   const topicPhrases = phrases(...topicIds);
   const optOutPhrases = phrases("optOut");
   for (const topic of topicPhrases) {
-    for (const idx of mentions(content, topic)) {
+    for (const idx of mentions2(content, topic)) {
       const start = Math.max(0, idx - OPT_OUT_WINDOW);
       const end = Math.min(lowered.length, idx + topic.length + OPT_OUT_WINDOW);
       const window = lowered.substring(start, end);
@@ -54020,9 +54022,9 @@ function checkNoOrphanDDL(content, sectionType) {
   return schemaDeclarations(content).filter(({ kind, ownName, start, headerEnd }) => kind === "type" && !names(content.slice(0, start), ownName) && !names(content.slice(headerEnd), ownName)).map(({ name: name325 }) => makeViolation("no_orphan_ddl", sectionType, `Type '${name325}' is defined but never referenced by any table or column`, `CREATE TYPE/ENUM ${name325}`));
 }
 function checkFKReferencesExist(content, sectionType) {
-  const tables = new Set(schemaDeclarations(content).filter(({ kind }) => kind === "table").map(({ ownName }) => ownName.toLowerCase()));
-  if (tables.size === 0)
+  if (!schemaDeclarations(content).some(({ kind }) => kind === "table"))
     return [];
+  const tables = namedTables(content);
   return Array.from(foreignKeyTables(content)).filter(({ parts }) => !parts.flatMap((part) => [part, ...part.split(/[.(]/)]).some((part) => tables.has(part.trim().toLowerCase()))).map(({ name: name325 }) => makeViolation("fk_references_exist", sectionType, `Foreign key references table '${name325}' which has no CREATE TABLE in the data model`, `REFERENCES ${name325}`));
 }
 
