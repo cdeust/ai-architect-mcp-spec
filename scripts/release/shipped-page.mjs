@@ -20,7 +20,8 @@
  * that only looks like a link, in a block of code, is left as it is. What
  * cannot be led is refused by name, with exit 2: a target that is written
  * otherwise than it is read (`<docs/a b.md>`), one outside the repository, one
- * that a link and a picture share, and an HTML tag that names an address.
+ * that a link and a picture share, and a piece of HTML that names an address
+ * and is not one whole comment.
  */
 
 import { readFileSync } from "node:fs";
@@ -35,7 +36,19 @@ const HOLDS = { link_open: ["href", "blob"], image: ["src", "raw"] };
 const STANDS_ALONE = /^(?:[a-z][a-z0-9+.-]*:|#)/i;
 /** The attributes by which an HTML tag names an address. */
 const ADDRESS = /\b(?:href|src|srcset|poster|data|action|cite|background)\s*=/i;
-const COMMENT = /<!--[^]*?-->/g;
+
+/**
+ * Whether a piece of HTML is one comment as a browser reads it, from its first
+ * character to its last: `<!-->` and `<!--->` close at once, `--!>` closes too,
+ * and what is not closed hides nothing for sure. source: WHATWG HTML, 13.2.5,
+ * comment states.
+ */
+function isOneComment(html) {
+  const text = html.trim();
+  const inside = text.slice("<!--".length);
+  return text.startsWith("<!--") && !/^-?>/.test(inside) && !inside.includes("--!>")
+    && inside.endsWith("-->") && inside.indexOf("-->") === inside.length - "-->".length;
+}
 
 const flat = (tokens) => tokens.flatMap((token) => [token, ...flat(token.children ?? [])]);
 
@@ -45,7 +58,7 @@ function read(page) {
   for (const token of flat(new MarkdownIt({ html: true }).parse(page, {}))) {
     const [name, kind] = HOLDS[token.type] ?? [];
     if (name) targets.push({ kind, target: token.attrGet(name) });
-    if (token.type.startsWith("html_")) html.push(token.content.replace(COMMENT, ""));
+    if (token.type.startsWith("html_")) html.push(token.content);
     // An inline token repeats the source of its children, targets included.
     words.push([token.type, token.type === "inline" ? "" : token.content, token.info, (token.attrs ?? []).filter(([key]) => key !== name)]);
   }
@@ -83,7 +96,7 @@ export function shippedPage(page, version) {
   const relative = (text) => read(text).targets.filter(({ target }) => !STANDS_ALONE.test(target));
   const shipped = relative(page).reduce((text, given) => withTarget(text, given, version), page);
   const errors = [
-    ...read(page).html.filter((tag) => ADDRESS.test(tag)).map((tag) => `SHIPPED_PAGE_HTML_ADDRESS: ${tag.trim()}`),
+    ...read(page).html.filter((tag) => ADDRESS.test(tag) && !isOneComment(tag)).map((tag) => `SHIPPED_PAGE_HTML_ADDRESS: ${tag.trim()}`),
     ...relative(shipped).map(({ target }) => `SHIPPED_PAGE_DEAD_TARGET: "${target}"`),
   ];
   return { page: shipped, errors: [...new Set(errors)] };

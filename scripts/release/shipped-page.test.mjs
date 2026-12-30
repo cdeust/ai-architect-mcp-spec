@@ -56,6 +56,8 @@ test.each([
   ["a link in a block of code", "```md\n[a](docs/a.md)\n```\n\n    [a](docs/a.md)"],
   ["a link in a span of code", "`[a](docs/a.md)`"],
   ["a comment that quotes a tag", '<!-- <a href="docs/a.md"> -->'],
+  ["a comment of several lines that quotes a tag", '<!--\n<a href="docs/a.md">\n\n--->'],
+  ["a comment in a sentence that quotes a tag", 'A word <!-- <a href="docs/a.md"> --> and another.'],
   ["a tag without an address", '<p align="center">A word</p>'],
 ])("%s stays as it is, beside a link that is led", (_form, text) => {
   expect(shippedPage(`${text}\n\n[a](docs/a.md)`, "1.2.3")).toEqual({ page: `${text}\n\n[a](${BLOB}/docs/a.md)`, errors: [] });
@@ -64,6 +66,15 @@ test.each([
 test.each([
   ["an HTML link", 'See <a href="docs/a.md">a</a>.', ['SHIPPED_PAGE_HTML_ADDRESS: <a href="docs/a.md">']],
   ["an HTML picture", '<img alt="a > b" src="docs/p.svg">', ['SHIPPED_PAGE_HTML_ADDRESS: <img alt="a > b" src="docs/p.svg">']],
+  ...[
+    ["a comment that closes at once", '<!--><img src="x">-->'],
+    ["a comment that closes at its first dash", '<!---><img src="x">-->'],
+    ["a comment that --!> closes", '<!-- a --!><img src="x">-->'],
+    ["a comment that nothing closes", '<!-- <img src="x">'],
+    ["a comment too short to close", '<!--\n<img src="x">\n--'],
+    ["a tag after a comment, in the same block", '<!-- a --><img src="x">'],
+    ["a tag between two comments", '<!-- a --><img src="x"><!-- b -->'],
+  ].map(([form, page]) => [form, page, [`SHIPPED_PAGE_HTML_ADDRESS: ${page}`]]),
   ["a target with a space", "[a](<docs/a b.md>)", ['SHIPPED_PAGE_DEAD_TARGET: "docs/a%20b.md"']],
   ["a target of the site", "[a](/docs/a.md)", ['SHIPPED_PAGE_DEAD_TARGET: "/docs/a.md"']],
   ["another host without its scheme", "[a](//example.org/a)", ['SHIPPED_PAGE_DEAD_TARGET: "//example.org/a"']],
