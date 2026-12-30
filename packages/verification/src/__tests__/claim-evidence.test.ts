@@ -107,12 +107,12 @@ describe("a schema claim is judged on its whole statement", () => {
       .toEqual({ "DDL-01-T": statement, "DDL-02-U": "CREATE TYPE u AS ENUM ('a');" });
   });
 
-  it("ends at the first semicolon when a quote is never closed, and has no end in a comment never closed", () => {
+  it("ends at the first semicolon when a quote is never closed, or a comment", () => {
     expect(evidence("data_model", "CREATE TABLE t (a int, user's int); end")).toEqual({ "DDL-01-T": "CREATE TABLE t (a int, user's int);" });
     for (const mark of ["'", '"']) {
       expect(evidence("data_model", `CREATE TABLE t (a int, user${mark}s int); end\nof user${mark}s; end`)).toEqual({ "DDL-01-T": `CREATE TABLE t (a int, user${mark}s int);` });
     }
-    expect(evidence("data_model", "CREATE TABLE t (a int /* never ); end")).toEqual({});
+    expect(evidence("data_model", "CREATE TABLE t (a int /* never ); end")).toEqual({ "DDL-01-T": "CREATE TABLE t (a int /* never );" });
   });
 });
 

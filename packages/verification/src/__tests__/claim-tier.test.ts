@@ -255,13 +255,15 @@ describe("classifyClaimTier — conservative-by-default behavior", () => {
     })).toBe("subjective");
   });
 
-  it("does not apply table-AC tiering to another kind of claim", () => {
-    expect(classifyClaimTier({
-      claim_id: "AC-001",
-      claim_type: "data_model",
-      text: "Schema definition: users.",
-      evidence: "| AC-001 | Verify the schema with diff. |",
-    })).toBe("mechanical");
+  it.each([
+    "checksum text NOT NULL", "sha256 char(64)", "opens_at time NOT NULL", "note text -- compared with grep", "kind text DEFAULT 'diff'",
+  ])("gives to a judge a schema whose words are those of a method (%s), short or long", (column) => {
+    for (const columns of [0, 40]) {
+      const others = Array.from({ length: columns }, (_, i) => `  column_number_${i} text NOT NULL,\n`).join("");
+      const [claim] = extractClaims("data_model", `CREATE TABLE files (\n${others}  ${column}\n);`);
+      expect(claim?.evidence).toContain(column);
+      expect(classifyClaimTier(claim!)).toBe("subjective");
+    }
   });
 
   it("an eligible claim_type with NO named verification method stays subjective", () => {
@@ -274,14 +276,20 @@ describe("classifyClaimTier — conservative-by-default behavior", () => {
     expect(classifyClaimTier(claim)).toBe("subjective");
   });
 
-  it("a data_model claim naming an explicit diff check → mechanical", () => {
+  it.each(["checksum", "diff", "grep"])("gives to a judge the schema of a table named %s", (table) => {
+    const [claim] = extractClaims("data_model", `CREATE TABLE ${table} (id int);`);
+    expect(claim?.text).toContain(table);
+    expect(classifyClaimTier(claim!)).toBe("subjective");
+  });
+
+  it("a data_model claim stays subjective even when its evidence names a diff check", () => {
     const claim = {
       claim_id: "DDL-001-USERS",
       claim_type: "data_model" as const,
       text: "Schema definition: users",
       evidence: "Given the schema diff before/after, no modification is made to `users`.",
     };
-    expect(classifyClaimTier(claim)).toBe("mechanical");
+    expect(classifyClaimTier(claim)).toBe("subjective");
   });
 
   it("architecture claims stay subjective even when the text mentions grep", () => {
