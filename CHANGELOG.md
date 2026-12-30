@@ -12,6 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **One picture on the README, `docs/diagrams/spec-hero.svg`**, of the same example. A test replays `docs/examples/password-reset.jsonl` with the packaged verifier and refuses a README that shows another document or another answer; the generator refuses a picture whose words the README does not hold (`EXAMPLE_NOT_HELD`).
 - **The other pictures say a few words per step** (`short`, refused when it is absent), and the page under each says the rest in full. `spec-playbook.svg` is gone: the table of `docs/playbook.md` holds the same facts.
 - **Install documents the route that was missing**: `claude mcp add` with the `verifier` profile, for all the projects of the user (`--scope user`), which needs no `npm ci`.
+- **`REVIEW.md` names the six blocks `pnpm diagrams` writes, each with its page.** A test holds that list to the generator, and refuses in every Markdown file a mark that is unknown, doubled or on another page.
 - **What was out of date and is corrected.** The complete hosted run of 30 December 2026 in architect-os (#454, #455, #457, #458) stands among the live runs, and roadmap P-3 is closed. Three links of `.bestpractices.json` pointed to sections the README did not have.
 
 ### Pictures that the code holds to
