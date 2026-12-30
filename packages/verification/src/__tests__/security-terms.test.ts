@@ -24,16 +24,16 @@ describe("a security claim is made by a word, not by letters inside another word
     ["JWT", ["JWT", "JWTs", "jwt", "jwts", "JWTSigner", "verifyJwt"]],
     ["TLS", ["TLS", "TLS1.3", "TLSv1.3", "tlsv1.2", "mTLS", "mtls", "mtlsv1.2", "DTLS", "dtlsv1.2", "DTLSv1.2", "TLSConfig", "crypto_tls12"]],
     ["AES", ["AES", "AES-256-GCM", "AES256", "aes", "AESKey"]],
-    ["SHA", ["SHA", "SHA-256", "SHA256", "sha-1", "content_sha256", "contentSha256", "HMAC-SHA256", "HMACSHA256", "HmacSHA256", "shasum", "sha1sum"]],
+    ["SHA", ["SHA", "SHA-256", "SHA256", "SHAs", "shas", "sha-1", "content_sha256", "contentSha256", "HMAC-SHA256", "HMACSHA256", "HmacSHA256", "shasum", "sha1sum"]],
     ["HASH", [
       "hash", "hashes", "hashed", "hashing", "hasher", "hashers", "hashage", "hashé", "hashées", "HASHED",
       "rehash", "rehashes", "rehashing", "rehashed", "unhashed", "createHash", "content-hash", "partition_hash",
     ]],
     ["TOKEN", [
-      "token", "tokens", "Tokens", "TOKENS", "tokenize", "tokenized", "tokenises", "tokenizing", "tokenization", "detokenization",
+      "token", "tokens", "Tokens", "TOKENS", "tokenize", "tokenized", "tokenises", "tokenizing", "tokenizer", "tokenizers", "tokenization", "Tokenization", "detokenization", "Detokenized",
       "access_token", "accessToken", "tokenService", "authtoken", "authtokens", "idtoken", "idtokens", "XMLToken",
     ]],
-    ["SESSION", ["session", "sessions", "sessionless", "session_id", "sessionStore", "SESSIONID", "JSESSIONID", "sessionid"]],
+    ["SESSION", ["session", "sessions", "sessionless", "session_id", "sessionStore", "SESSIONID", "JSESSIONID", "sessionid", "Sessionid", "jsessionid"]],
   ])("reads each form of %s", (keyword, forms) => {
     for (const form of forms) {
       const content = `The service keeps ${form}, as before.`;

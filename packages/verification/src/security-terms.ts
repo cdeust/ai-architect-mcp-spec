@@ -18,7 +18,10 @@
  */
 const EDGE = String.raw`(?:(?<!\p{L})|(?!\p{L})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}))`;
 
-/** Each form, a pattern in lower case, as it is written: in lower case, with a capital, in capitals. */
+/**
+ * Each form, a pattern in lower case, as it is written: in lower case, with a capital, in capitals.
+ * precondition: a form starts with the letter that takes the capital, never with an optional prefix, which is a form of its own.
+ */
 const words = (...forms: readonly string[]): string[] =>
   forms.flatMap((form) => [form, form[0]!.toUpperCase() + form.slice(1), form.toUpperCase()]);
 
@@ -36,10 +39,10 @@ const SECURITY_TERMS = [
   term("JWT", [...words("jwts?"), "JWTs"]),
   term("TLS", [...words("tlsv?", "mtlsv?", "dtlsv?"), "D?TLSv"]),
   term("AES", words("aes")),
-  term("SHA", words("sha", "shasum", "hmacsha")),
+  term("SHA", [...words("shas?", "shasum", "hmacsha"), "SHAs"]),
   term("hash", words("hash(?:es|ed|ing|ers?|age|ée?s?)?", "rehash(?:es|ed|ing)?", "unhashed")),
-  term("token", words("tokens?", "(?:de)?tokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
-  term("session", words("sessions?", "sessionless", "j?sessionid")),
+  term("token", words("tokens?", "tokeni[sz](?:e[ds]?|ers?|ing|ation)", "detokeni[sz](?:e[ds]?|ing|ation)", "authtokens?", "idtokens?")),
+  term("session", words("sessions?", "sessionless", "sessionid", "jsessionid")),
 ];
 
 /** A security claim of a section: its ID, its keyword, and the offset of the first word that makes it. */
