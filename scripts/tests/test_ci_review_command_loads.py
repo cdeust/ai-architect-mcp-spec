@@ -75,8 +75,11 @@ class ReviewCommandLoads(unittest.TestCase):
         self.assertIn("at most 3 nits", text)
         for generated in (
             "mcp-server/index.js",
+            "docs/diagrams/spec-hero.svg",
             "docs/diagrams/spec-delivery-flow.svg",
-            "docs/diagrams/spec-playbook.svg",
+            "docs/diagrams/spec-architecture.svg",
+            "docs/diagrams/spec-run.svg",
+            "docs/diagrams/spec-change.svg",
             "pnpm-lock.yaml",
         ):
             self.assertIn(generated, text)
