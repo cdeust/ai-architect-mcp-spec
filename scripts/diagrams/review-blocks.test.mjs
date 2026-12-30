@@ -21,14 +21,21 @@ function git(cwd, ...args) {
   });
 }
 
-// The gate materializes the commit without .git. Skip dependencies and the
-// output paths from .gitignore, keeping ordinary pages such as docs/worktrees/.
-const OUTPUT = new Set([".claude/worktrees", ".stryker-tmp", "coverage", "reports/mutation", ".prd-gen-runtime"]);
-const materializedPages = (root, dir = "") => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
-  const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
-  if (entry.isDirectory()) return entry.name === "node_modules" || OUTPUT.has(path) ? [] : materializedPages(root, path);
-  return entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
-});
+/** The folders .gitignore names without a glob: by their path from the root when it holds a slash, else by their name at any depth. */
+function ignoredFolders(root) {
+  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").filter((line) => line !== "" && !/[#*!]/.test(line));
+  return new Set(lines.map((line) => line.replace(/\/$/, "")).map((line) => (line.includes("/") ? `/${line.replace(/^\//, "")}` : line)));
+}
+
+// The gate materializes the commit without .git. Skip dependencies and output
+// as .gitignore does, keeping ordinary pages such as docs/worktrees/.
+function materializedPages(root, ignored = ignoredFolders(root), dir = "") {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return ignored.has(entry.name) || ignored.has(`/${path}`) ? [] : materializedPages(root, ignored, path);
+    return entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
+  });
+}
 
 function markdownFiles(root = ROOT) {
   // A linked worktree has a .git file. Never consult a containing checkout.
@@ -71,9 +78,12 @@ describe("the generated text a review may skip is the text the generator holds",
     const findings = () => markdownFiles(root).flatMap((path) => strayMarks(path, readFileSync(join(root, path), "utf8")));
     try {
       mkdirSync(join(root, "docs/worktrees"), { recursive: true });
-      mkdirSync(join(root, "coverage"));
-      writeFileSync(join(root, ".gitignore"), REPO.read(".gitignore"));
-      writeFileSync(join(root, "coverage/README.md"), REPO.read("README.md"));
+      // A folder that .gitignore gains is ignored with the others: the list is read there.
+      writeFileSync(join(root, ".gitignore"), `${REPO.read(".gitignore")}/notes/local/\n`);
+      for (const folder of ["coverage", "packages/x/node_modules", "reports/mutation", ".claude/worktrees", "notes/local"]) {
+        mkdirSync(join(root, folder), { recursive: true });
+        writeFileSync(join(root, folder, "README.md"), REPO.read("README.md"));
+      }
       writeFileSync(join(root, page), [begin, "This block is on the wrong page.", end].join("\n"));
       const expected = [`${page}: ${begin}`, `${page}: ${end}`];
       const materialized = findings();
