@@ -8,7 +8,7 @@ describe("a security claim is made by a word, not by letters inside another word
   it.each([
     "The two chains share one cause.", "Shared and sharing code shall keep its shape.", "SHARED STATE", "a shallow handshake",
     "Aesthetics are out of scope.", "Possession of the obsession is a supersession.", "The secretary keeps a secret.",
-    "tokenomics", "piiano", "The hashtag is shown.", "ShapeOfToday", "a sharedHandle",
+    "tokenomics", "piiano", "The hashtag is shown.", "ShapeOfToday", "a sharedHandle", "un état sessionné", "éaes",
   ])("makes no claim of %j", (content) => {
     expect(ids(content)).toEqual([]);
     expect(extractClaimSpans("security_considerations", content)).toEqual([]);
@@ -19,19 +19,19 @@ describe("a security claim is made by a word, not by letters inside another word
     ["AUTHORIZATION", ["authorization", "authorizations", "reauthorization", "preauthorization", "authorization_code"]],
     ["ENCRYPTION", ["encryption", "encryptions", "reencryption", "encryptionKey"]],
     ["SECRETS", ["secrets", "Secrets", "SECRETS_DIR", "secretsmanager:GetSecretValue", "SecretsManager"]],
-    ["PII", ["PII", "pii", "PIIs", "no_pii_in_logs", "PIIField"]],
+    ["PII", ["PII", "pii", "PIIs", "piis", "no_pii_in_logs", "PIIField"]],
     ["OAUTH", ["OAuth", "OAuth2", "OAuth 2.0", "oauth", "OAUTH", "OAuthClient", "XOAUTH2"]],
     ["JWT", ["JWT", "JWTs", "jwt", "jwts", "JWTSigner", "verifyJwt"]],
-    ["TLS", ["TLS", "TLS1.3", "TLSv1.3", "tlsv1.2", "mTLS", "mtls", "DTLS", "TLSConfig", "crypto_tls12"]],
+    ["TLS", ["TLS", "TLS1.3", "TLSv1.3", "tlsv1.2", "mTLS", "mtls", "mtlsv1.2", "DTLS", "dtlsv1.2", "DTLSv1.2", "TLSConfig", "crypto_tls12"]],
     ["AES", ["AES", "AES-256-GCM", "AES256", "aes", "AESKey"]],
     ["SHA", ["SHA", "SHA-256", "SHA256", "sha-1", "content_sha256", "contentSha256", "HMAC-SHA256", "HMACSHA256", "HmacSHA256", "shasum", "sha1sum"]],
     ["HASH", [
       "hash", "hashes", "hashed", "hashing", "hasher", "hashers", "hashage", "hashé", "hashées", "HASHED",
-      "rehash", "rehashed", "unhashed", "createHash", "content-hash", "partition_hash",
+      "rehash", "rehashes", "rehashing", "rehashed", "unhashed", "createHash", "content-hash", "partition_hash",
     ]],
     ["TOKEN", [
       "token", "tokens", "Tokens", "TOKENS", "tokenize", "tokenized", "tokenises", "tokenizing", "tokenization", "detokenization",
-      "access_token", "accessToken", "tokenService", "authtoken", "idtokens", "XMLToken",
+      "access_token", "accessToken", "tokenService", "authtoken", "authtokens", "idtoken", "idtokens", "XMLToken",
     ]],
     ["SESSION", ["session", "sessions", "sessionless", "session_id", "sessionStore", "SESSIONID", "JSESSIONID", "sessionid"]],
   ])("reads each form of %s", (keyword, forms) => {
@@ -61,7 +61,7 @@ describe("a security claim is made by a word, not by letters inside another word
   });
 
   it.each([["\n", "\n\n"], ["\r\n", "\r\n\r\n"], ["\n", "\n \t\n"]])("gives the whole paragraph, whatever its length (%j, %j)", (line, blank) => {
-    const lines = ["x".repeat(900), "Every token is rotated.", "y".repeat(900)];
+    const lines = ["  " + "x".repeat(30_000), "Every token is rotated.", "y".repeat(30_000)];
     const content = ["Before.", lines.join(line), "After."].join(blank);
     expect(extractClaims("security_considerations", content).map(({ evidence }) => evidence)).toEqual([lines.join("\n")]);
     const last = ["Before.", lines.join(line)].join(blank);

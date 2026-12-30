@@ -231,7 +231,7 @@ function paragraphAt(lines: readonly string[], index: number): string {
   while (!isBlank(lines[start - 1])) start -= 1;
   let end = index + 1;
   while (!isBlank(lines[end])) end += 1;
-  return lines.slice(start, end).join("\n").trim();
+  return lines.slice(start, end).join("\n");
 }
 
 // ─── Data model ─────────────────────────────────────────────────────────────

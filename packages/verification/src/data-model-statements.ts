@@ -25,13 +25,13 @@ const KINDS = [
   String.raw`VIEW\s+${IF_NEW}(?<view>${NAME})(?:\s*\(|\s+WITH\s*\(|${QUERY})`,
 ];
 const NAME_PART_RE = new RegExp(NAME_PART, "gu");
-const DECLARATION_RE = new RegExp(String.raw`\bCREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
+const DECLARATION_RE = new RegExp(String.raw`CREATE\s+${MODIFIERS}(?:${KINDS.join("|")})`, "giu");
 
-/** Whether a statement may start at `index`: no word, comma or quote stands before it on its line. */
+/** Whether a statement may start at `index`: no word, comma or opening quote stands before it on its line. */
 function startsStatement(content: string, index: number): boolean {
   let before = index - 1;
-  while (content[before] === " " || content[before] === "\t") before -= 1;
-  return !/[\p{L}\p{N}_,'"’”]/u.test(content[before] ?? "");
+  while (/[^\S\n]/.test(content[before] ?? "")) before -= 1;
+  return !/[\p{L}\p{N}_,'"‘“«]/u.test(content[before] ?? "");
 }
 
 /** A name without the quotes and the blanks between its parts, whose own text is kept; an index without a name goes by its table. */

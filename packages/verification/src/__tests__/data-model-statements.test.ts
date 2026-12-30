@@ -28,7 +28,7 @@ describe("DDL claims and revision provenance", () => {
   });
 
   it("gives the whole statement as evidence, up to its first semicolon", () => {
-    const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(300) + "';";
+    const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(30_000) + "';";
     const withPrefix = "  " + statement;
     const quoted = "CREATE TABLE note (s TEXT DEFAULT 'x;y');";
     const content = withPrefix + "\n" + quoted;
@@ -51,7 +51,9 @@ describe("DDL claims and revision provenance", () => {
     "CREATE VIEW permission is not granted; CREATE TYPE is not used;",
     "The CREATE TABLE statement (see the runbook) is run by hand; nothing else is.",
     "There is no CREATE TYPE here;", "Neither INSERT, CREATE TABLE x (id int);", "The text 'CREATE TABLE x (id int);' is refused.",
-    "On crée CREATE TABLE x (id int);", "step 2 CREATE TABLE x (id int);",
+    "Créé CREATE TABLE x (id int);", "MY_CREATE TABLE x (id int);", "no\tCREATE TABLE x (id int);", "The text \"CREATE TABLE x (id int);\" is refused.",
+    "The text ‘CREATE TABLE x (id int);’ is refused.", "The text “CREATE TABLE x (id int);” is refused.", "Le texte «\u00a0CREATE TABLE x (id int);\u00a0» est refusé.",
+    "CREATE TABLE statements of users are out of scope;", "CREATE VIEW names as selected by the team;", "step 2 CREATE TABLE x (id int);",
     "CREATE TABLE of contents;", "CREATE TABLE;", "`CREATE TABLE` `users` (id);", "CREATE TABLE users is planned; not written.",
   ])("reads no declaration in the sentence %j", (content) => {
     expect(names(content)).toEqual([]);
@@ -98,6 +100,7 @@ describe("DDL claims and revision provenance", () => {
     ["CREATE OR REPLACE VIEW v1 (a) AS SELECT 1;", "v1", "V1"],
     ["CREATE MATERIALIZED VIEW v2 WITH (fillfactor = 70) AS SELECT 1;", "v2", "V2"],
     ["CREATE RECURSIVE VIEW v3 (n) AS VALUES (1);", "v3", "V3"],
+    ["CREATE VIEW IF NOT EXISTS v4 AS SELECT 1;", "v4", "V4"],
     ["CREATE TABLE \"-\" (id int);", "-", "_"],
   ])("reads the declaration %j", (statement, name, id) => {
     expect(names(statement)).toEqual([[`DDL-01-${id}`, name]]);
