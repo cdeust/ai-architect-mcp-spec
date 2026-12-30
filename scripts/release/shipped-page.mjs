@@ -72,7 +72,11 @@ function led({ kind, target }, version) {
   return href.startsWith(base) ? href : undefined;
 }
 
-/** `page` with one target led wherever the source writes it as a link: a place where the words would change is none. */
+/**
+ * `page` with one target led wherever the source writes it as a link. A place
+ * where the words would change is none, nor is one where no link changes, such
+ * as a definition that nothing uses.
+ */
 function withTarget(page, given, version) {
   const to = led(given, version);
   if (to === undefined) return page;
@@ -84,7 +88,8 @@ function withTarget(page, given, version) {
       const old = before.targets[i];
       return target === old.target || (old.target === given.target && target === led(old, version));
     });
-    const taken = only && after.words === before.words;
+    const taken = only && after.words === before.words
+      && after.targets.some(({ target }, i) => target !== before.targets[i].target);
     if (taken) now = next;
     at = now.indexOf(given.target, at + (taken ? to.length : given.target.length));
   }

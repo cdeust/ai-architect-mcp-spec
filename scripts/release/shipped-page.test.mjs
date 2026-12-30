@@ -59,6 +59,7 @@ test.each([
   ["a comment of several lines that quotes a tag", '<!--\n<a href="docs/a.md">\n\n--->'],
   ["a comment in a sentence that quotes a tag", 'A word <!-- <a href="docs/a.md"> --> and another.'],
   ["a tag without an address", '<p align="center">A word</p>'],
+  ["a definition that nothing uses", "[r]: docs/a.md\n[s]: https://example.org/docs/a.md"],
 ])("%s stays as it is, beside a link that is led", (_form, text) => {
   expect(shippedPage(`${text}\n\n[a](docs/a.md)`, "1.2.3")).toEqual({ page: `${text}\n\n[a](${BLOB}/docs/a.md)`, errors: [] });
 });
@@ -74,6 +75,8 @@ test.each([
     ["a comment too short to close", '<!--\n<img src="x">\n--'],
     ["a tag after a comment, in the same block", '<!-- a --><img src="x">'],
     ["a tag between two comments", '<!-- a --><img src="x"><!-- b -->'],
+    ["a tag whose attributes hold the marks of a comment", '<img alt="<!--" src="docs/p.svg" title="-->">'],
+    ["a link between a comment that closes at once and a second end", '<!--> <a href="docs/a.md">x</a> -->'],
   ].map(([form, page]) => [form, page, [`SHIPPED_PAGE_HTML_ADDRESS: ${page}`]]),
   ["a target with a space", "[a](<docs/a b.md>)", ['SHIPPED_PAGE_DEAD_TARGET: "docs/a%20b.md"']],
   ["a target of the site", "[a](/docs/a.md)", ['SHIPPED_PAGE_DEAD_TARGET: "/docs/a.md"']],
