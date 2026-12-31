@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  CHANGE_PATH, GATE_CHECKS_PATH, MERGE_PATH, REQUIRED_PATH, WORKFLOWS, besideRows, gateChecks, requiredJobs, validateChange,
+  CHANGE_PATH, GATE_CHECKS_PATH, MERGE_PATH, REQUIRED_PATH, WORKFLOWS, gateChecks, requiredJobs, validateChange,
 } from "./change-model.mjs";
 import { changeDescription, renderChange } from "./change-view.mjs";
 import { CHANGE_VIEW_PATH, generate } from "./spec-diagrams.mjs";

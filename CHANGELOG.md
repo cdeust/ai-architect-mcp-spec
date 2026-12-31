@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Verify the tools that run the checks
+
+- The gate resolves node-forge 1.7.0 for Sandbox Runtime and minimatch 11.0.31 for Stryker. The mention job uses the same minimatch release. The MCP bundle and its runtime lockfile are unchanged.
+- The gate and prompt evaluations verify the pnpm archive against its SHA-512 before unpacking it. On macOS, the gate installs PyYAML from a wheel with an approved SHA-256 in a fresh virtual environment.
+
 ### A README that is read in one minute
 
 - **The README says what the verifier finds, shows it on one example, and gives the two commands that install it.** What it held besides is under `docs/`, each fact in one place: `how-it-works.md`, `capabilities.md`, `planning-protocol.md`, `playbook.md`, `install.md`, `limits.md` and `how-a-change-gets-in.md`. `docs/README.md` leads to them.

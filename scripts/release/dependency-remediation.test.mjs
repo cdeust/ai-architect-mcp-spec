@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { X509Certificate } from "node:crypto";
+import { rootCertificates } from "node:tls";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,7 +18,7 @@ const sdkRequire = createRequire(workspace.resolve("@modelcontextprotocol/sdk/se
 
 test("the installed dependency parents resolve the fixed versions", () => {
   expect(sandboxRequire("zod/package.json").version).toBe("4.6.7");
-  expect(strykerRequire("minimatch/package.json").version).toBe("11.0.10");
+  expect(strykerRequire("minimatch/package.json").version).toBe("11.0.31");
   const { Minimatch } = strykerRequire("minimatch");
   expect(new Minimatch("**/*.ts").match("src/example.ts")).toBe(true);
   const hono = JSON.parse(readFileSync(join(dirname(sdkRequire.resolve("hono")), "../../package.json"), "utf8"));
@@ -24,6 +26,14 @@ test("the installed dependency parents resolve the fixed versions", () => {
   expect(major).toBe(4);
   expect(minor > 13 || (minor === 13 && patch >= 16)).toBe(true);
   expect(typeof sdkRequire("hono").Hono).toBe("function");
+});
+
+test("Sandbox Runtime resolves the patched forge and can still read a public root certificate", () => {
+  expect(sandboxRequire("node-forge/package.json").version).toBe("1.7.0");
+  const { pki } = sandboxRequire("node-forge");
+  const pem = rootCertificates.find((entry) => new X509Certificate(entry).publicKey.asymmetricKeyType === "rsa");
+  const cert = pki.certificateFromPem(pem);
+  expect(new X509Certificate(pki.certificateToPem(cert)).raw).toEqual(new X509Certificate(pem).raw);
 });
 
 test("Sandbox Runtime keeps its published Zod v3 schemas and decider entrypoint", async () => {

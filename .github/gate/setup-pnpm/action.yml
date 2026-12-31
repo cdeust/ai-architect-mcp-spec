@@ -1,0 +1,23 @@
+name: Install the pinned pnpm
+description: Verify the npm tarball before adding its executables to PATH.
+runs:
+  using: composite
+  steps:
+    - name: Verify and unpack pnpm outside the checkout
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir="$(mktemp -d "${TMPDIR:-/tmp}/spec-pnpm.XXXXXXXX")"
+        case "$dir" in "$HOME"/*) echo "::error::pnpm would be under the home"; exit 1 ;; esac
+        cd "$dir"
+        # Source: npm view pnpm@10.34.9 dist.integrity (SHA-512, encoded here in hex for shasum).
+        version=10.34.9
+        digest=f49b5a8ea0fdedb44bb3c0c1d6575092a53c2950d95b7ad15df11f17974877a2de3a01c07e934e9b28ce716e51c09a94962c7306d09be2e1e4b18a8c8762fd32
+        npm pack --ignore-scripts --silent "pnpm@$version"
+        archive="pnpm-$version.tgz"
+        printf '%s  %s\n' "$digest" "$archive" | shasum -a 512 -c -
+        tar -xzf "$archive"
+        ln -s package/bin/pnpm.cjs pnpm
+        ln -s package/bin/pnpx.cjs pnpx
+        test "$(./pnpm --version)" = "$version"
+        printf '%s\n' "$dir" >> "$GITHUB_PATH"
