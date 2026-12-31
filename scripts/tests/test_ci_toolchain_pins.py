@@ -60,5 +60,11 @@ class ToolchainTests(unittest.TestCase):
         install = next(line for line in script.splitlines() if "pip install" in line)
         for option in ("--require-hashes", "--only-binary=:all:", "--no-deps"):
             self.assertIn(option, install)
-        self.assertRegex(script, r"(?i)pyyaml==6\.0\.3\s+--hash=sha256:[0-9a-f]{64}")
+        self.assertRegex(script, r"(?i)pyyaml==6\.0\.5\s+--hash=sha256:[0-9a-f]{64}")
+        # macos-26-arm64/20261215.0569 uses Python 3.15. An older pin passed
+        # on Python 3.14 without a compatible wheel on the hosted runner.
+        # Source: https://pypi.org/pypi/PyYAML/6.0.5/json, cp315-cp315-macosx_11_0_arm64.
+        hosted = "898692e16e960e3fc48a300f4b005b89041eb6381cfbf09a9fdfc8cdbb03daac"
+        requirements = script.split("<<'REQUIREMENTS'\n", 1)[1].split("\nREQUIREMENTS\n", 1)[0]
+        self.assertIn(f"--hash=sha256:{hosted}", requirements.split())
         self.assertIn("import yaml", script)
