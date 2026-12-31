@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { RUNNER_PATH, handlerSources, stageOfFile, stageOrder } from "./run-order.mjs";
 import { runSteps, validateStructure } from "./structure-model.mjs";
-import { REPO, STRUCTURE, at, cap, codes, copy, overlay, replaced } from "./test-support.mjs";
+import { REPO, STRUCTURE, at, cap, codes, copy, replaced } from "./test-support.mjs";
 import { validateSlice } from "./slice-model.mjs";
 
 const HANDLERS = "packages/orchestration/src/handlers";

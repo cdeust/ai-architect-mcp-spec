@@ -65,6 +65,9 @@ jobs:
           # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
           sudo chown -R root "$GATE_JUDGE_DIR"
 
+      - name: Install pnpm
+        uses: ./.github/gate/setup-pnpm
+
       # No script and no pnpmfile at the install (gate.yml, gate-linux-check); the check `native` builds better-sqlite3.
       - name: Install (lockfile)
         working-directory: ${{ env.GATE_WORK }}
@@ -75,7 +78,6 @@ jobs:
           npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
-          npm install -g pnpm@10.34.9
           # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
           # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
           (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)

@@ -186,6 +186,9 @@ jobs:
           # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
           sudo chown -R root "$GATE_JUDGE_DIR"
 
+      - name: Install pnpm
+        uses: ./.github/gate/setup-pnpm
+
       # No script and no pnpmfile runs at the install, which is outside the sandbox: pnpm 10.34.9 runs the
       # repository's own root and package postinstall scripts even when onlyBuiltDependencies lists another package
       # (reproduced), and a pull request controls them. The gate that judges was written out above, before it, from
@@ -201,8 +204,6 @@ jobs:
           npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
-          # source: the pnpm of ci.json's commands.
-          npm install -g pnpm@10.34.9
           # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
           # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
           (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)
@@ -363,18 +364,36 @@ jobs:
           node-version: 26.11.1
           package-manager-cache: false
 
-      # macOS needs no package for the sandbox (Seatbelt is part of the system). PyYAML must lie outside the home
-      # the sandbox denies: it goes into the site-packages of the python3 of PATH, and the step fails when that is
-      # under the home, rather than letting ci-contract fail inside the sandbox.
+      # The sandbox denies the home. Use a fresh venv outside it so that even a
+      # preinstalled PyYAML has to be replaced by a verified wheel in this job.
       - name: Host dependencies
         run: |
           set -euo pipefail
-          # source: the PyYAML (6.0.3) the gate's ci-contract check ran with on 2026-11-30, on the workstation that
-          # judged this workflow.
-          python3 -I -m pip install --disable-pip-version-check --break-system-packages 'pyyaml==6.0.3'
-          where="$(python3 -I -c 'import yaml; print(yaml.__file__)')"
-          echo "python3: $(command -v python3); yaml: $where"
+          venv="$(mktemp -d "${TMPDIR:-/tmp}/gate-python.XXXXXXXX")"
+          python3 -I -m venv "$venv"
+          # SHA-256 of macOS wheels from https://pypi.org/pypi/PyYAML/6.0.5/json
+          "$venv/bin/python3" -I -m pip install --isolated --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r /dev/stdin <<'REQUIREMENTS'
+          pyyaml==6.0.5 --hash=sha256:7ee8c95b9882fd00cc32ef3bb61a1cce63d373f70ccc486b669ae2b97a87516e \
+            --hash=sha256:4669bbe5e38dc123de3f08337093f3e611152519c271209ba8fcd3d7ffc5e783 \
+            --hash=sha256:890ee49b130b8df5afe1a7864b6fa931e5fba236299a8cff995ede44b845e2b3 \
+            --hash=sha256:20923b6b33608f3d296a1ad81f123046fd7a75bdc0fd2e6f5e91919e501dff54 \
+            --hash=sha256:0fffddba0026fe4ef2b98b7a6f0066e70b83dff1cf0fb51749d779c139cf6872 \
+            --hash=sha256:33484b3c959ab405a3b120f664b0d8eb6aeae302b4e3fe3eab0e558d9eac7b5c \
+            --hash=sha256:6d8c1a4960ce9ce489d7495ee344dda3234bab80c187a1d916d9516a7eb88846 \
+            --hash=sha256:a4b16f83777eef76db37cc56ff6a00db7a9fd140e3b3eac8e3c10ba8bde7fe9b \
+            --hash=sha256:3db641018e7a2de2f5c43c4130a9f6858ab7f1091c31bc9dab9fe8e5620ae39b \
+            --hash=sha256:cc7d000b00dad317f2a7498e5a1dad502aab02e1e174e6bd209e9c7b4eaece4b \
+            --hash=sha256:d5a766d9e9f6ca9f1e5e43006a9c8dcd0eea7e1913d85f37d1c9e2920e723ec9 \
+            --hash=sha256:b3d0974632f0810bc6e2e31d7d09ffa7a58c4e9dd26aa1a0cf2ddbe0a0509ac2 \
+            --hash=sha256:ed98192279dd03cf6ca5147b4a0e478c9e8665fdb1655b40a51d1139768eec2c \
+            --hash=sha256:898692e16e960e3fc48a300f4b005b89041eb6381cfbf09a9fdfc8cdbb03daac \
+            --hash=sha256:ec172e6f219922dcaaf7fc0681ce477d6e9bc23f0d4b6d70b3a891166c2567d6 \
+            --hash=sha256:e0266cb4c1362d126ed25049dd57c8504411c9a6c1a545d286a1a364801f437b
+          REQUIREMENTS
+          where="$("$venv/bin/python3" -I -c 'import yaml; print(yaml.__file__)')"
+          echo "python3: $venv/bin/python3; yaml: $where"
           case "$where" in "$HOME"/*) echo "::error::PyYAML is under the home, which the sandbox denies"; exit 1 ;; esac
+          printf '%s\n' "$venv/bin" >> "$GITHUB_PATH"
 
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
@@ -382,6 +401,9 @@ jobs:
           .github/gate/judge.sh "$GATE_JUDGE_DIR" "$GATE_RUNTIME_SRC"
           # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
           sudo chown -R root "$GATE_JUDGE_DIR"
+
+      - name: Install pnpm
+        uses: ./.github/gate/setup-pnpm
 
       # No script and no pnpmfile at the install, as in gate-linux-check; the check `native` builds better-sqlite3.
       - name: Install (lockfile)
@@ -393,7 +415,6 @@ jobs:
           npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
-          npm install -g pnpm@10.34.9
           # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
           # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
           (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)

@@ -54,12 +54,14 @@ jobs:
           node-version: 26.11.1
           package-manager-cache: false
 
+      - name: Install pnpm
+        uses: ./.github/gate/setup-pnpm
+
       - name: Install and build
         env:
           npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
-          npm install -g pnpm@10.34.9
           pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           pnpm rebuild --recursive better-sqlite3
           pnpm build
@@ -93,12 +95,14 @@ jobs:
           node-version: 26.11.1
           package-manager-cache: false
 
+      - name: Install pnpm
+        uses: ./.github/gate/setup-pnpm
+
       - name: Install and build
         env:
           npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
-          npm install -g pnpm@10.34.9
           pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           pnpm rebuild --recursive better-sqlite3
           pnpm build
@@ -120,5 +124,6 @@ jobs:
             echo "Locked Claude CLI binary not found." >&2
             exit 1
           fi
-          export PATH="$(dirname "$PWD/$CLAUDE_BIN"):$PATH"
+          PATH="$(dirname "$PWD/$CLAUDE_BIN"):$PATH"
+          export PATH
           pnpm --filter @prd-gen/benchmark run bench:real --i-accept-model-cost --plan real-run/plans/prompt-evals.json --out "${RUNNER_TEMP}/prompt-evals-live"
