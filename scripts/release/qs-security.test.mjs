@@ -36,7 +36,8 @@ for (const [parent, qs] of parents) {
   }
 
   test(`${parent}: valid serialization and deliberate caller errors remain observable`, () => {
-    expect(qs.stringify({ a: ["x", "y"] }, { arrayFormat: "comma" })).toBe("a=x%2Cy");
+    // Since 6.17.2, each item is encoded and the comma between them is not: https://github.com/ljharb/qs/issues/338
+    expect(qs.stringify({ a: ["x", "y"] }, { arrayFormat: "comma" })).toBe("a=x,y");
     expect(qs.stringify({ a: [{ toString: () => "z" }] }, { arrayFormat: "comma" })).toBe("a=z");
     const callerError = new Error("deliberate caller conversion failure");
     expect(() => qs.stringify({ a: [{ toString: () => { throw callerError; } }] }, {

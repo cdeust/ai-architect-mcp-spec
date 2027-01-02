@@ -30490,7 +30490,7 @@ function visit(schema, fnOrHandlers) {
   return run(schema);
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;
   return !!schema._zod;
@@ -33505,7 +33505,48 @@ function date4(params) {
   return _coercedDate(ZodDate2, params);
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+var MAX_ISSUES = 10;
+function limitIssues(schema) {
+  let count3 = 0;
+  let limited;
+  function build() {
+    const def = schema._zod.def;
+    const item = def.type === "array" ? def.element : def.valueType;
+    const counted = clone(item);
+    counted._zod.run = (payload, ctx) => {
+      if (count3 >= MAX_ISSUES)
+        return payload;
+      const result = item._zod.run(payload, ctx);
+      count3 += result.issues.length;
+      return result;
+    };
+    return clone(schema, { ...def, [def.type === "array" ? "element" : "valueType"]: counted });
+  }
+  schema._zod.run = (payload, ctx) => {
+    const outer = count3;
+    count3 = 0;
+    try {
+      const result = (limited ?? (limited = build()))._zod.run(payload, ctx);
+      if (count3 >= MAX_ISSUES) {
+        if (result.issues.length === 0)
+          result.issues.push({ code: "custom", input: payload.value });
+        for (const issue2 of result.issues)
+          Object.assign(issue2, { continue: false });
+      }
+      return result;
+    } finally {
+      count3 = outer;
+    }
+  };
+  return schema;
+}
+function arrayOf(item) {
+  return limitIssues(array(item));
+}
+function recordOf(value) {
+  return limitIssues(record(string2(), value));
+}
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 var RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
@@ -33666,7 +33707,7 @@ var IconSchema = object2({
    *
    * If not provided, the client should assume that the icon can be used at any size.
    */
-  sizes: array(string2()).optional(),
+  sizes: arrayOf(string2()).optional(),
   /**
    * Optional specifier for the theme this icon is designed for. `light` indicates
    * the icon is designed to be used with a light background, and `dark` indicates
@@ -33688,7 +33729,7 @@ var IconsSchema = object2({
    * - `image/svg+xml` - SVG images (scalable but requires security precautions)
    * - `image/webp` - WebP images (modern, efficient format)
    */
-  icons: array(IconSchema).optional()
+  icons: arrayOf(IconSchema).optional()
 });
 var BaseMetadataSchema = object2({
   /** Intended for programmatic or logical use, but used as a display name in past specs or fallback */
@@ -33730,10 +33771,14 @@ var ElicitationCapabilitySchema = preprocess((value) => {
     }
   }
   return value;
-}, intersection(object2({
-  form: FormElicitationCapabilitySchema.optional(),
-  url: AssertObjectSchema.optional()
-}), record(string2(), unknown()).optional()));
+}, intersection(
+  object2({
+    form: FormElicitationCapabilitySchema.optional(),
+    url: AssertObjectSchema.optional()
+  }),
+  // The left side already returns form.
+  record(string2(), unknown()).overwrite(({ form: _form, ...rest }) => rest).optional()
+));
 var ClientTasksCapabilitySchema = looseObject({
   /**
    * Present if the client supports listing tasks.
@@ -33786,7 +33831,7 @@ var ClientCapabilitiesSchema = object2({
   /**
    * Experimental, non-standard capabilities that the client supports.
    */
-  experimental: record(string2(), AssertObjectSchema).optional(),
+  experimental: recordOf(AssertObjectSchema).optional(),
   /**
    * Present if the client supports sampling from an LLM.
    */
@@ -33821,7 +33866,7 @@ var ClientCapabilitiesSchema = object2({
   /**
    * Extensions that the client supports. Keys are extension identifiers (vendor-prefix/extension-name).
    */
-  extensions: record(string2(), AssertObjectSchema).optional()
+  extensions: recordOf(AssertObjectSchema).optional()
 });
 var InitializeRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
@@ -33839,7 +33884,7 @@ var ServerCapabilitiesSchema = object2({
   /**
    * Experimental, non-standard capabilities that the server supports.
    */
-  experimental: record(string2(), AssertObjectSchema).optional(),
+  experimental: recordOf(AssertObjectSchema).optional(),
   /**
    * Present if the server supports sending log messages to the client.
    */
@@ -33886,7 +33931,7 @@ var ServerCapabilitiesSchema = object2({
   /**
    * Extensions that the server supports. Keys are extension identifiers (vendor-prefix/extension-name).
    */
-  extensions: record(string2(), AssertObjectSchema).optional()
+  extensions: recordOf(AssertObjectSchema).optional()
 });
 var InitializeResultSchema = ResultSchema.extend({
   /**
@@ -34002,7 +34047,7 @@ var ListTasksRequestSchema = PaginatedRequestSchema.extend({
   method: literal("tasks/list")
 });
 var ListTasksResultSchema = PaginatedResultSchema.extend({
-  tasks: array(TaskSchema)
+  tasks: arrayOf(TaskSchema)
 });
 var CancelTaskRequestSchema = RequestSchema.extend({
   method: literal("tasks/cancel"),
@@ -34051,7 +34096,7 @@ var AnnotationsSchema = object2({
   /**
    * Intended audience(s) for the resource.
    */
-  audience: array(RoleSchema).optional(),
+  audience: arrayOf(RoleSchema).optional(),
   /**
    * Importance hint for the resource, from 0 (least) to 1 (most).
    */
@@ -34125,13 +34170,13 @@ var ListResourcesRequestSchema = PaginatedRequestSchema.extend({
   method: literal("resources/list")
 });
 var ListResourcesResultSchema = PaginatedResultSchema.extend({
-  resources: array(ResourceSchema)
+  resources: arrayOf(ResourceSchema)
 });
 var ListResourceTemplatesRequestSchema = PaginatedRequestSchema.extend({
   method: literal("resources/templates/list")
 });
 var ListResourceTemplatesResultSchema = PaginatedResultSchema.extend({
-  resourceTemplates: array(ResourceTemplateSchema)
+  resourceTemplates: arrayOf(ResourceTemplateSchema)
 });
 var ResourceRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
@@ -34147,7 +34192,7 @@ var ReadResourceRequestSchema = RequestSchema.extend({
   params: ReadResourceRequestParamsSchema
 });
 var ReadResourceResultSchema = ResultSchema.extend({
-  contents: array(union([TextResourceContentsSchema, BlobResourceContentsSchema]))
+  contents: arrayOf(union([TextResourceContentsSchema, BlobResourceContentsSchema]))
 });
 var ResourceListChangedNotificationSchema = NotificationSchema.extend({
   method: literal("notifications/resources/list_changed"),
@@ -34197,7 +34242,7 @@ var PromptSchema = object2({
   /**
    * A list of arguments to use for templating the prompt.
    */
-  arguments: optional(array(PromptArgumentSchema)),
+  arguments: optional(arrayOf(PromptArgumentSchema)),
   /**
    * See [MCP specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/47339c03c143bb4ec01a26e721a1b8fe66634ebe/docs/specification/draft/basic/index.mdx#general-fields)
    * for notes on _meta usage.
@@ -34208,7 +34253,7 @@ var ListPromptsRequestSchema = PaginatedRequestSchema.extend({
   method: literal("prompts/list")
 });
 var ListPromptsResultSchema = PaginatedResultSchema.extend({
-  prompts: array(PromptSchema)
+  prompts: arrayOf(PromptSchema)
 });
 var GetPromptRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
@@ -34218,7 +34263,7 @@ var GetPromptRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
    * Arguments to use for templating the prompt.
    */
-  arguments: record(string2(), string2()).optional()
+  arguments: recordOf(string2()).optional()
 });
 var GetPromptRequestSchema = RequestSchema.extend({
   method: literal("prompts/get"),
@@ -34335,7 +34380,7 @@ var GetPromptResultSchema = ResultSchema.extend({
    * An optional description for the prompt.
    */
   description: string2().optional(),
-  messages: array(PromptMessageSchema)
+  messages: arrayOf(PromptMessageSchema)
 });
 var PromptListChangedNotificationSchema = NotificationSchema.extend({
   method: literal("notifications/prompts/list_changed"),
@@ -34404,8 +34449,8 @@ var ToolSchema = object2({
    */
   inputSchema: object2({
     type: literal("object"),
-    properties: record(string2(), AssertObjectSchema).optional(),
-    required: array(string2()).optional()
+    properties: recordOf(AssertObjectSchema).optional(),
+    required: arrayOf(string2()).optional()
   }).catchall(unknown()),
   /**
    * An optional JSON Schema 2020-12 object defining the structure of the tool's output
@@ -34414,8 +34459,8 @@ var ToolSchema = object2({
    */
   outputSchema: object2({
     type: literal("object"),
-    properties: record(string2(), AssertObjectSchema).optional(),
-    required: array(string2()).optional()
+    properties: recordOf(AssertObjectSchema).optional(),
+    required: arrayOf(string2()).optional()
   }).catchall(unknown()).optional(),
   /**
    * Optional additional tool information.
@@ -34435,7 +34480,7 @@ var ListToolsRequestSchema = PaginatedRequestSchema.extend({
   method: literal("tools/list")
 });
 var ListToolsResultSchema = PaginatedResultSchema.extend({
-  tools: array(ToolSchema)
+  tools: arrayOf(ToolSchema)
 });
 var CallToolResultSchema = ResultSchema.extend({
   /**
@@ -34444,7 +34489,7 @@ var CallToolResultSchema = ResultSchema.extend({
    * If the Tool does not define an outputSchema, this field MUST be present in the result.
    * For backwards compatibility, this field is always present, but it may be empty.
    */
-  content: array(ContentBlockSchema).default([]),
+  content: arrayOf(ContentBlockSchema).default([]),
   /**
    * An object containing structured tool output.
    *
@@ -34547,7 +34592,7 @@ var ModelPreferencesSchema = object2({
   /**
    * Optional hints to use for model selection.
    */
-  hints: array(ModelHintSchema).optional(),
+  hints: arrayOf(ModelHintSchema).optional(),
   /**
    * How much to prioritize cost when selecting a model.
    */
@@ -34573,7 +34618,7 @@ var ToolChoiceSchema = object2({
 var ToolResultContentSchema = object2({
   type: literal("tool_result"),
   toolUseId: string2().describe("The unique identifier for the corresponding tool call."),
-  content: array(ContentBlockSchema).default([]),
+  content: arrayOf(ContentBlockSchema).default([]),
   structuredContent: object2({}).loose().optional(),
   isError: boolean2().optional(),
   /**
@@ -34592,7 +34637,7 @@ var SamplingMessageContentBlockSchema = discriminatedUnion("type", [
 ]);
 var SamplingMessageSchema = object2({
   role: RoleSchema,
-  content: union([SamplingMessageContentBlockSchema, array(SamplingMessageContentBlockSchema)]),
+  content: union([SamplingMessageContentBlockSchema, arrayOf(SamplingMessageContentBlockSchema)]),
   /**
    * See [MCP specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/47339c03c143bb4ec01a26e721a1b8fe66634ebe/docs/specification/draft/basic/index.mdx#general-fields)
    * for notes on _meta usage.
@@ -34600,7 +34645,7 @@ var SamplingMessageSchema = object2({
   _meta: record(string2(), unknown()).optional()
 });
 var CreateMessageRequestParamsSchema = TaskAugmentedRequestParamsSchema.extend({
-  messages: array(SamplingMessageSchema),
+  messages: arrayOf(SamplingMessageSchema),
   /**
    * The server's preferences for which model to select. The client MAY modify or omit this request.
    */
@@ -34624,7 +34669,7 @@ var CreateMessageRequestParamsSchema = TaskAugmentedRequestParamsSchema.extend({
    * The client MAY choose to sample fewer tokens than the requested maximum.
    */
   maxTokens: number2().int(),
-  stopSequences: array(string2()).optional(),
+  stopSequences: arrayOf(string2()).optional(),
   /**
    * Optional metadata to pass through to the LLM provider. The format of this metadata is provider-specific.
    */
@@ -34633,7 +34678,7 @@ var CreateMessageRequestParamsSchema = TaskAugmentedRequestParamsSchema.extend({
    * Tools that the model may use during generation.
    * The client MUST return an error if this field is provided but ClientCapabilities.sampling.tools is not declared.
    */
-  tools: array(ToolSchema).optional(),
+  tools: arrayOf(ToolSchema).optional(),
   /**
    * Controls how the model uses tools.
    * The client MUST return an error if this field is provided but ClientCapabilities.sampling.tools is not declared.
@@ -34688,7 +34733,7 @@ var CreateMessageResultWithToolsSchema = ResultSchema.extend({
   /**
    * Response content. May be a single block or array. May include ToolUseContent if stopReason is "toolUse".
    */
-  content: union([SamplingMessageContentBlockSchema, array(SamplingMessageContentBlockSchema)])
+  content: union([SamplingMessageContentBlockSchema, arrayOf(SamplingMessageContentBlockSchema)])
 });
 var BooleanSchemaSchema = object2({
   type: literal("boolean"),
@@ -34717,14 +34762,14 @@ var UntitledSingleSelectEnumSchemaSchema = object2({
   type: literal("string"),
   title: string2().optional(),
   description: string2().optional(),
-  enum: array(string2()),
+  enum: arrayOf(string2()),
   default: string2().optional()
 });
 var TitledSingleSelectEnumSchemaSchema = object2({
   type: literal("string"),
   title: string2().optional(),
   description: string2().optional(),
-  oneOf: array(object2({
+  oneOf: arrayOf(object2({
     const: string2(),
     title: string2()
   })),
@@ -34734,8 +34779,8 @@ var LegacyTitledEnumSchemaSchema = object2({
   type: literal("string"),
   title: string2().optional(),
   description: string2().optional(),
-  enum: array(string2()),
-  enumNames: array(string2()).optional(),
+  enum: arrayOf(string2()),
+  enumNames: arrayOf(string2()).optional(),
   default: string2().optional()
 });
 var SingleSelectEnumSchemaSchema = union([UntitledSingleSelectEnumSchemaSchema, TitledSingleSelectEnumSchemaSchema]);
@@ -34747,9 +34792,9 @@ var UntitledMultiSelectEnumSchemaSchema = object2({
   maxItems: number2().optional(),
   items: object2({
     type: literal("string"),
-    enum: array(string2())
+    enum: arrayOf(string2())
   }),
-  default: array(string2()).optional()
+  default: arrayOf(string2()).optional()
 });
 var TitledMultiSelectEnumSchemaSchema = object2({
   type: literal("array"),
@@ -34758,12 +34803,12 @@ var TitledMultiSelectEnumSchemaSchema = object2({
   minItems: number2().optional(),
   maxItems: number2().optional(),
   items: object2({
-    anyOf: array(object2({
+    anyOf: arrayOf(object2({
       const: string2(),
       title: string2()
     }))
   }),
-  default: array(string2()).optional()
+  default: arrayOf(string2()).optional()
 });
 var MultiSelectEnumSchemaSchema = union([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema]);
 var EnumSchemaSchema = union([LegacyTitledEnumSchemaSchema, SingleSelectEnumSchemaSchema, MultiSelectEnumSchemaSchema]);
@@ -34785,8 +34830,8 @@ var ElicitRequestFormParamsSchema = TaskAugmentedRequestParamsSchema.extend({
    */
   requestedSchema: object2({
     type: literal("object"),
-    properties: record(string2(), PrimitiveSchemaDefinitionSchema),
-    required: array(string2()).optional()
+    properties: recordOf(PrimitiveSchemaDefinitionSchema),
+    required: arrayOf(string2()).optional()
   })
 });
 var ElicitRequestURLParamsSchema = TaskAugmentedRequestParamsSchema.extend({
@@ -34837,7 +34882,7 @@ var ElicitResultSchema = ResultSchema.extend({
    * Per MCP spec, content is "typically omitted" for decline/cancel actions.
    * We normalize null to undefined for leniency while maintaining type compatibility.
    */
-  content: preprocess((val) => val === null ? void 0 : val, record(string2(), union([string2(), number2(), boolean2(), array(string2())])).optional())
+  content: preprocess((val) => val === null ? void 0 : val, recordOf(union([string2(), number2(), boolean2(), arrayOf(string2())])).optional())
 });
 var ResourceTemplateReferenceSchema = object2({
   type: literal("ref/resource"),
@@ -34872,7 +34917,7 @@ var CompleteRequestParamsSchema = BaseRequestParamsSchema.extend({
     /**
      * Previously-resolved variables in a URI template or prompt.
      */
-    arguments: record(string2(), string2()).optional()
+    arguments: recordOf(string2()).optional()
   }).optional()
 });
 var CompleteRequestSchema = RequestSchema.extend({
@@ -34896,7 +34941,7 @@ var CompleteResultSchema = ResultSchema.extend({
     /**
      * An array of completion values. Must not exceed 100 items.
      */
-    values: array(string2()).max(100),
+    values: limitIssues(array(string2()).max(100)),
     /**
      * The total number of completion options available. This can exceed the number of values actually sent in the response.
      */
@@ -34927,7 +34972,7 @@ var ListRootsRequestSchema = RequestSchema.extend({
   params: BaseRequestParamsSchema.optional()
 });
 var ListRootsResultSchema = ResultSchema.extend({
-  roots: array(RootSchema)
+  roots: arrayOf(RootSchema)
 });
 var RootsListChangedNotificationSchema = NotificationSchema.extend({
   method: literal("notifications/roots/list_changed"),
@@ -35036,7 +35081,7 @@ var UrlElicitationRequiredError = class extends McpError {
   }
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
 function isTerminal(status) {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
@@ -36325,7 +36370,7 @@ var zodToJsonSchema = (schema, options) => {
   return combined;
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
 function mapMiniTarget(t) {
   if (!t)
     return "draft-7";
@@ -36367,7 +36412,7 @@ function parseWithCompat(schema, data) {
   return result.data;
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
 var DEFAULT_REQUEST_TIMEOUT_MSEC = 6e4;
 var Protocol = class {
   constructor(_options) {
@@ -37344,7 +37389,7 @@ function mergeCapabilities(base, additional) {
   return result;
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
 var import_ajv = __toESM(require_ajv(), 1);
 var import_ajv_formats = __toESM(require_dist(), 1);
 function createDefaultAjvInstance() {
@@ -37412,7 +37457,7 @@ var AjvJsonSchemaValidator = class {
   }
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 var ExperimentalServerTasks = class {
   constructor(_server) {
     this._server = _server;
@@ -37625,7 +37670,7 @@ var ExperimentalServerTasks = class {
   }
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
 function assertToolsCallTaskCapability(requests, method, entityName) {
   if (!requests) {
     throw new Error(`${entityName} does not support task creation (required for ${method})`);
@@ -37660,7 +37705,7 @@ function assertClientRequestTaskCapability(requests, method, entityName) {
   }
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
 var Server = class extends Protocol {
   /**
    * Initializes this server with the given name and version information.
@@ -38031,7 +38076,7 @@ var Server = class extends Protocol {
   }
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
 var COMPLETABLE_SYMBOL = /* @__PURE__ */ Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
@@ -38045,7 +38090,7 @@ var McpZodTypeKind;
   McpZodTypeKind2["Completable"] = "McpCompletable";
 })(McpZodTypeKind || (McpZodTypeKind = {}));
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
 var TOOL_NAME_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
 function validateToolName(name325) {
   const warnings = [];
@@ -38103,7 +38148,7 @@ function validateAndWarnToolName(name325) {
   return result.isValid;
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
 var ExperimentalMcpServerTasks = class {
   constructor(_mcpServer) {
     this._mcpServer = _mcpServer;
@@ -38118,7 +38163,7 @@ var ExperimentalMcpServerTasks = class {
   }
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
 function toolInputElementCount(value, max3) {
   let count3 = 0;
   const stack = [value];
@@ -38959,10 +39004,10 @@ var EMPTY_COMPLETION_RESULT = {
   }
 };
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 import process2 from "node:process";
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
 var STDIO_DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024;
 var ReadBuffer = class {
   constructor(options) {
@@ -38999,7 +39044,7 @@ function serializeMessage(message) {
   return JSON.stringify(message) + "\n";
 }
 
-// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.2_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.3_zod@4.6.7_patch_hash=ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed_/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var StdioServerTransport = class {
   constructor(_stdin = process2.stdin, _stdout = process2.stdout, options) {
     this._stdin = _stdin;
@@ -48408,7 +48453,7 @@ var LinkifyIt = class {
   }
 };
 
-// node_modules/.pnpm/markdown-it@15.1.0/node_modules/markdown-it/dist/markdown-it.mjs
+// node_modules/.pnpm/markdown-it@15.2.1/node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
 var __exportAll = (all, flags) => {
@@ -48604,33 +48649,39 @@ var lib = {
   ucmicro: build_exports
 };
 function parseLinkLabel(state, start, disableNested) {
-  let level, found, marker, prevPos;
+  var _state$linkLabelEnds, _state$imageLabelEnds;
+  const cache = disableNested ? (_state$linkLabelEnds = state.linkLabelEnds) !== null && _state$linkLabelEnds !== void 0 ? _state$linkLabelEnds : state.linkLabelEnds = {} : (_state$imageLabelEnds = state.imageLabelEnds) !== null && _state$imageLabelEnds !== void 0 ? _state$imageLabelEnds : state.imageLabelEnds = {};
   const max3 = state.posMax;
+  const cached2 = cache[start];
+  if (cached2 !== void 0) return cached2 < max3 ? cached2 : -1;
   const oldPos = state.pos;
+  let labelEnd = -1;
+  let level = 1;
   state.pos = start + 1;
-  level = 1;
   while (state.pos < max3) {
-    marker = state.src.charCodeAt(state.pos);
+    var _cache$prevPos, _state$linkLabelEnds2;
+    const marker = state.src.charCodeAt(state.pos);
     if (marker === 93) {
       level--;
       if (level === 0) {
-        found = true;
+        labelEnd = state.pos;
         break;
       }
     }
-    prevPos = state.pos;
+    const prevPos = state.pos;
     state.md.inline.skipToken(state);
-    if (marker === 91) {
-      if (prevPos === state.pos - 1) level++;
-      else if (disableNested) {
-        state.pos = oldPos;
-        return -1;
-      }
+    if (marker !== 91) continue;
+    if (state.pos !== prevPos + 1) {
+      if (disableNested) break;
+      continue;
     }
+    if (cache[prevPos] === -1) break;
+    const end = (_cache$prevPos = cache[prevPos]) !== null && _cache$prevPos !== void 0 ? _cache$prevPos : (_state$linkLabelEnds2 = state.linkLabelEnds) === null || _state$linkLabelEnds2 === void 0 ? void 0 : _state$linkLabelEnds2[prevPos];
+    if (end !== void 0 && end >= 0) state.pos = end;
+    level++;
   }
-  let labelEnd = -1;
-  if (found) labelEnd = state.pos;
   state.pos = oldPos;
+  if (labelEnd >= 0 || max3 === state.src.length) cache[start] = labelEnd;
   return labelEnd;
 }
 function parseLinkDestination(str, start, max3) {
@@ -48653,7 +48704,7 @@ function parseLinkDestination(str, start, max3) {
         result.ok = true;
         return result;
       }
-      if (code2 === 92 && pos + 1 < max3) {
+      if (code2 === 92 && pos + 1 < max3 && isMdAsciiPunct(str.charCodeAt(pos + 1))) {
         pos += 2;
         continue;
       }
@@ -48666,11 +48717,7 @@ function parseLinkDestination(str, start, max3) {
     code2 = str.charCodeAt(pos);
     if (code2 === 32) break;
     if (code2 < 32 || code2 === 127) break;
-    if (code2 === 92 && pos + 1 < max3) {
-      if (str.charCodeAt(pos + 1) === 32) {
-        pos++;
-        continue;
-      }
+    if (code2 === 92 && pos + 1 < max3 && isMdAsciiPunct(str.charCodeAt(pos + 1))) {
       pos += 2;
       continue;
     }
@@ -49609,6 +49656,7 @@ var StateBlock = class {
     _defineProperty(this, "lineMax", 0);
     _defineProperty(this, "tight", false);
     _defineProperty(this, "listIndent", -1);
+    _defineProperty(this, "afterReference", false);
     _defineProperty(this, "parentType", "root");
     _defineProperty(this, "level", 0);
     _defineProperty(this, "Token", Token);
@@ -49739,6 +49787,7 @@ function escapedSplit(str) {
 }
 function table(state, startLine, endLine, silent) {
   var _state$env, _state$env2, _state$env2$tableCell;
+  if (state.afterReference && !silent) return false;
   if (startLine + 2 > endLine) return false;
   let nextLine = startLine + 1;
   if (state.sCount[nextLine] < state.blkIndent) return false;
@@ -49845,7 +49894,8 @@ function table(state, startLine, endLine, silent) {
   state.line = nextLine;
   return true;
 }
-function code(state, startLine, endLine) {
+function code(state, startLine, endLine, silent) {
+  if (state.afterReference && !silent) return false;
   if (state.sCount[startLine] - state.blkIndent < 4) return false;
   let nextLine = startLine + 1;
   let last = nextLine;
@@ -49868,6 +49918,7 @@ function code(state, startLine, endLine) {
   return true;
 }
 function fence(state, startLine, endLine, silent) {
+  if (state.afterReference && !silent) return false;
   let pos = state.bMarks[startLine] + state.tShift[startLine];
   let max3 = state.eMarks[startLine];
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
@@ -49914,6 +49965,7 @@ function blockquote(state, startLine, endLine, silent) {
   let pos = state.bMarks[startLine] + state.tShift[startLine];
   let max3 = state.eMarks[startLine];
   const oldLineMax = state.lineMax;
+  if (state.sCount[startLine] < 0) return false;
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
   if (state.src.charCodeAt(pos) !== 62) return false;
   if (silent) return true;
@@ -49927,11 +49979,11 @@ function blockquote(state, startLine, endLine, silent) {
   let lastLineEmpty = false;
   let nextLine;
   for (nextLine = startLine; nextLine < endLine; nextLine++) {
-    const isOutdented = state.sCount[nextLine] < state.blkIndent;
+    const indent = state.sCount[nextLine] - state.blkIndent;
     pos = state.bMarks[nextLine] + state.tShift[nextLine];
     max3 = state.eMarks[nextLine];
     if (pos >= max3) break;
-    if (state.src.charCodeAt(pos++) === 62 && !isOutdented) {
+    if (state.src.charCodeAt(pos++) === 62 && indent >= 0 && indent < 4) {
       let initial = state.sCount[nextLine] + 1;
       let spaceAfterMarker;
       let adjustTab;
@@ -50013,6 +50065,7 @@ function blockquote(state, startLine, endLine, silent) {
   return true;
 }
 function hr(state, startLine, endLine, silent) {
+  if (state.afterReference && !silent) return false;
   const max3 = state.eMarks[startLine];
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
   let pos = state.bMarks[startLine] + state.tShift[startLine];
@@ -50074,13 +50127,14 @@ function markTightParagraphs(state, idx) {
   }
 }
 function list(state, startLine, endLine, silent) {
+  if (state.afterReference && !silent) return false;
   let max3, pos, start, token;
   let nextLine = startLine;
   let tight = true;
   if (state.sCount[nextLine] - state.blkIndent >= 4) return false;
   if (state.listIndent >= 0 && state.sCount[nextLine] - state.listIndent >= 4 && state.sCount[nextLine] < state.blkIndent) return false;
   let isTerminatingParagraph = false;
-  if (silent && state.parentType === "paragraph") {
+  if (silent && (state.parentType === "paragraph" || state.parentType === "reference")) {
     if (state.sCount[nextLine] >= state.blkIndent) isTerminatingParagraph = true;
   }
   let isOrdered;
@@ -50224,7 +50278,7 @@ function reference(state, startLine, _endLine, silent) {
   const src = state.src;
   let pos = state.bMarks[startLine] + state.tShift[startLine];
   let nextLine = startLine + 1;
-  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  if (state.sCount[startLine] - state.blkIndent >= 4 && (silent || !state.afterReference)) return false;
   if (src.charCodeAt(pos) !== 91) return false;
   let max3 = lineEnd(state, startLine);
   let rawLabel = "";
@@ -50443,6 +50497,7 @@ var HTML_SEQUENCES = [
   ]
 ];
 function html_block(state, startLine, endLine, silent) {
+  if (state.afterReference && !silent) return false;
   let pos = state.bMarks[startLine] + state.tShift[startLine];
   let max3 = state.eMarks[startLine];
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
@@ -50474,6 +50529,7 @@ function html_block(state, startLine, endLine, silent) {
   return true;
 }
 function heading(state, startLine, endLine, silent) {
+  if (state.afterReference && !silent) return false;
   let pos = state.bMarks[startLine] + state.tShift[startLine];
   let max3 = state.eMarks[startLine];
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
@@ -50502,31 +50558,25 @@ function heading(state, startLine, endLine, silent) {
   token_c.markup = "########".slice(0, level);
   return true;
 }
-function lheading(state, startLine, endLine) {
+function getSetextMarkerCode(state, line) {
+  if (state.sCount[line] < state.blkIndent) return 0;
+  const pos = state.bMarks[line] + state.tShift[line];
+  const marker = state.src.charCodeAt(pos);
+  if (marker !== 45 && marker !== 61) return 0;
+  return state.skipSpaces(state.skipChars(pos, marker)) >= state.eMarks[line] ? marker : 0;
+}
+function lheading(state, startLine, endLine, silent) {
+  if (silent) return getSetextMarkerCode(state, startLine) !== 0;
+  if (state.sCount[startLine] - state.blkIndent >= 4 && !state.afterReference) return false;
   const terminatorRules = state.md.block.ruler.getRules("paragraph");
-  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
   const oldParentType = state.parentType;
   state.parentType = "paragraph";
-  let level = 0;
-  let marker;
+  let marker = 0;
   let nextLine = startLine + 1;
   for (; nextLine < endLine && !state.isEmpty(nextLine); nextLine++) {
     if (state.sCount[nextLine] - state.blkIndent > 3) continue;
-    if (state.sCount[nextLine] >= state.blkIndent) {
-      let pos = state.bMarks[nextLine] + state.tShift[nextLine];
-      const max3 = state.eMarks[nextLine];
-      if (pos < max3) {
-        marker = state.src.charCodeAt(pos);
-        if (marker === 45 || marker === 61) {
-          pos = state.skipChars(pos, marker);
-          pos = state.skipSpaces(pos);
-          if (pos >= max3) {
-            level = marker === 61 ? 1 : 2;
-            break;
-          }
-        }
-      }
-    }
+    marker = getSetextMarkerCode(state, nextLine);
+    if (marker) break;
     if (state.sCount[nextLine] < 0) continue;
     let terminate = false;
     for (let i2 = 0, l = terminatorRules.length; i2 < l; i2++) if (terminatorRules[i2](state, nextLine, endLine, true)) {
@@ -50535,10 +50585,11 @@ function lheading(state, startLine, endLine) {
     }
     if (terminate) break;
   }
-  if (!level) {
+  if (!marker) {
     state.parentType = oldParentType;
     return false;
   }
+  const level = marker === 61 ? 1 : 2;
   const content = asciiTrim(state.getLines(startLine, nextLine, state.blkIndent, false));
   state.line = nextLine + 1;
   const token_o = state.push("heading_open", `h${level}`, 1);
@@ -50549,7 +50600,7 @@ function lheading(state, startLine, endLine) {
   token_i.map = [startLine, state.line - 1];
   token_i.children = [];
   const token_c = state.push("heading_close", `h${level}`, -1);
-  token_c.markup = String.fromCharCode(marker);
+  token_c.markup = token_o.markup;
   state.parentType = oldParentType;
   return true;
 }
@@ -50645,7 +50696,11 @@ var _rules$1 = [
       "blockquote"
     ]
   ],
-  ["lheading", lheading],
+  [
+    "lheading",
+    lheading,
+    ["reference"]
+  ],
   ["paragraph", paragraph]
 ];
 var ParserBlock = class {
@@ -50665,12 +50720,24 @@ var ParserBlock = class {
     const rules = this.ruler.getRules("");
     const len = rules.length;
     const maxNesting = state.md.options.maxNesting;
+    const oldAfterReference = state.afterReference;
+    state.afterReference = false;
     let line = startLine;
     let hasEmptyLines = false;
     while (line < endLine) {
       state.line = line = state.skipEmptyLines(line);
       if (line >= endLine) break;
-      if (state.sCount[line] < state.blkIndent) break;
+      if (state.afterReference && state.sCount[line] >= 0 && state.sCount[line] - state.blkIndent < 4) {
+        const terminatorRules = this.ruler.getRules("paragraph");
+        const oldParentType = state.parentType;
+        state.parentType = "paragraph";
+        for (let i2 = 0; i2 < terminatorRules.length; i2++) if (terminatorRules[i2](state, line, endLine, true)) {
+          state.afterReference = false;
+          break;
+        }
+        state.parentType = oldParentType;
+      }
+      if (state.sCount[line] < state.blkIndent && !state.afterReference) break;
       if (state.level >= maxNesting) {
         state.line = endLine;
         break;
@@ -50681,6 +50748,7 @@ var ParserBlock = class {
         ok = rules[i2](state, line, endLine, false);
         if (ok) {
           if (prevLine >= state.line) throw new Error("block rule didn't increment state.line");
+          state.afterReference = rules[i2] === reference && state.line < endLine && !state.isEmpty(state.line);
           break;
         }
       }
@@ -50694,6 +50762,7 @@ var ParserBlock = class {
         state.line = line;
       }
     }
+    state.afterReference = oldAfterReference;
   }
   /**
   * Process input string and push block tokens into `outTokens`
@@ -50711,9 +50780,10 @@ var StateInline = class {
     _defineProperty(this, "pending", "");
     _defineProperty(this, "pendingLevel", 0);
     _defineProperty(this, "cache", {});
+    _defineProperty(this, "linkLabelEnds", void 0);
+    _defineProperty(this, "imageLabelEnds", void 0);
     _defineProperty(this, "backticks", {});
     _defineProperty(this, "backticksScanned", false);
-    _defineProperty(this, "skipHtmlSpecial", false);
     _defineProperty(this, "linkLevel", 0);
     _defineProperty(this, "delimiters", []);
     _defineProperty(this, "_prev_delimiters", []);
@@ -50723,7 +50793,11 @@ var StateInline = class {
     this.md = md;
     this.tokens = outTokens;
     this.tokens_meta = Array(outTokens.length);
-    this.posMax = this.src.length;
+    this.posMax = src.length;
+    this.htmlCommentEnd = src.length;
+    this.htmlCdataEnd = src.length;
+    this.htmlPiEnd = src.length;
+    this.htmlDeclarationEnd = src.length;
   }
   pushPending() {
     const token = new Token("text", "", 0);
@@ -50834,6 +50908,7 @@ function isSchemeChar(code2) {
   return code2 >= 65 && code2 <= 90 || code2 >= 97 && code2 <= 122 || code2 >= 48 && code2 <= 57 || code2 === 43 || code2 === 45 || code2 === 46;
 }
 function linkify(state, silent) {
+  if (silent) return false;
   if (!state.md.options.linkify) return false;
   if (state.linkLevel > 0) return false;
   const pos = state.pos;
@@ -50847,7 +50922,7 @@ function linkify(state, silent) {
   while (protoStart > protoMin && isSchemeChar(state.src.charCodeAt(protoStart - 1))) protoStart--;
   if (protoStart === pos || !isAsciiAlpha(state.src.charCodeAt(protoStart))) return false;
   const protoLength = pos - protoStart;
-  const link2 = state.md.linkify.matchAtStart(state.src.slice(protoStart));
+  const link2 = state.md.linkify.matchAtStart(state.src.slice(protoStart, max3));
   if (!link2) return false;
   let url2 = link2.url;
   if (url2.length <= protoLength) return false;
@@ -50856,18 +50931,16 @@ function linkify(state, silent) {
   if (urlEnd !== url2.length) url2 = url2.slice(0, urlEnd);
   const fullUrl = state.md.normalizeLink(url2);
   if (!state.md.validateLink(fullUrl)) return false;
-  if (!silent) {
-    state.pending = state.pending.slice(0, -protoLength);
-    const token_o = state.push("link_open", "a", 1);
-    token_o.attrs = [["href", fullUrl]];
-    token_o.markup = "linkify";
-    token_o.info = "auto";
-    const token_t = state.push("text", "", 0);
-    token_t.content = state.md.normalizeLinkText(url2);
-    const token_c = state.push("link_close", "a", -1);
-    token_c.markup = "linkify";
-    token_c.info = "auto";
-  }
+  state.pending = state.pending.slice(0, -protoLength);
+  const token_o = state.push("link_open", "a", 1);
+  token_o.attrs = [["href", fullUrl]];
+  token_o.markup = "linkify";
+  token_o.info = "auto";
+  const token_t = state.push("text", "", 0);
+  token_t.content = state.md.normalizeLinkText(url2);
+  const token_c = state.push("link_close", "a", -1);
+  token_c.markup = "linkify";
+  token_c.info = "auto";
   state.pos += url2.length - protoLength;
   return true;
 }
@@ -51149,13 +51222,11 @@ function link(state, silent) {
   if (labelEnd < 0) return false;
   let pos = labelEnd + 1;
   if (pos < max3 && state.src.charCodeAt(pos) === 40) {
-    parseReference = false;
     pos++;
     for (; pos < max3; pos++) {
       code2 = state.src.charCodeAt(pos);
       if (!isSpace(code2) && code2 !== 10) break;
     }
-    if (pos >= max3) return false;
     start = pos;
     res = state.md.helpers.parseLinkDestination(state.src, pos, state.posMax);
     if (res.ok) {
@@ -51177,18 +51248,43 @@ function link(state, silent) {
         }
       }
     }
-    if (pos >= max3 || state.src.charCodeAt(pos) !== 41) parseReference = true;
-    pos++;
+    if (pos < max3 && state.src.charCodeAt(pos) === 41) {
+      pos++;
+      parseReference = false;
+    } else pos = labelEnd + 1;
   }
   if (parseReference) {
     if (typeof state.env.references === "undefined") return false;
     if (pos < max3 && state.src.charCodeAt(pos) === 91) {
-      start = pos + 1;
-      pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label = state.src.slice(start, pos++);
-      else pos = labelEnd + 1;
-    } else pos = labelEnd + 1;
-    if (!label) label = state.src.slice(labelStart, labelEnd);
+      let end = pos + 1;
+      let escaped = false;
+      for (let length = 0; end < max3 && length <= 999; length++) {
+        code2 = state.src.charCodeAt(end);
+        if (!escaped && code2 === 91) break;
+        if (!escaped && code2 === 93) {
+          label = state.src.slice(pos + 1, end);
+          pos = end + 1;
+          break;
+        }
+        escaped = !escaped && code2 === 92;
+        end++;
+        if (code2 >= 55296 && code2 <= 56319 && end < max3) {
+          const low = state.src.charCodeAt(end);
+          if (low >= 56320 && low <= 57343) end++;
+        }
+      }
+    }
+    if (!label) {
+      if (labelEnd - labelStart > 1998) return false;
+      if (labelEnd - labelStart > 999) {
+        let length = 0;
+        for (let i2 = labelStart; i2 < labelEnd; i2++) {
+          if (++length > 999) return false;
+          if (state.src.codePointAt(i2) > 65535) i2++;
+        }
+      }
+      label = state.src.slice(labelStart, labelEnd);
+    }
     label = normalizeReference(label);
     ref = state.env.references[label];
     if (!ref) {
@@ -51229,58 +51325,83 @@ function link(state, silent) {
   return true;
 }
 function image(state, silent) {
-  let code2, content, label, pos, ref, res, title, start;
+  let code2, label, res, ref;
   let href = "";
-  const oldPos = state.pos;
-  const max3 = state.posMax;
+  let title = "";
+  let start = state.pos;
+  let parseReference = true;
   if (state.src.charCodeAt(state.pos) !== 33) return false;
   if (state.src.charCodeAt(state.pos + 1) !== 91) return false;
+  const oldPos = state.pos;
+  const max3 = state.posMax;
   const labelStart = state.pos + 2;
   const labelEnd = state.md.helpers.parseLinkLabel(state, state.pos + 1, false);
   if (labelEnd < 0) return false;
-  pos = labelEnd + 1;
+  let pos = labelEnd + 1;
   if (pos < max3 && state.src.charCodeAt(pos) === 40) {
     pos++;
     for (; pos < max3; pos++) {
       code2 = state.src.charCodeAt(pos);
       if (!isSpace(code2) && code2 !== 10) break;
     }
-    if (pos >= max3) return false;
     start = pos;
     res = state.md.helpers.parseLinkDestination(state.src, pos, state.posMax);
     if (res.ok) {
       href = state.md.normalizeLink(res.str);
       if (state.md.validateLink(href)) pos = res.pos;
       else href = "";
-    }
-    start = pos;
-    for (; pos < max3; pos++) {
-      code2 = state.src.charCodeAt(pos);
-      if (!isSpace(code2) && code2 !== 10) break;
-    }
-    res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
-    if (pos < max3 && start !== pos && res.ok) {
-      title = res.str;
-      pos = res.pos;
+      start = pos;
       for (; pos < max3; pos++) {
         code2 = state.src.charCodeAt(pos);
         if (!isSpace(code2) && code2 !== 10) break;
       }
-    } else title = "";
-    if (pos >= max3 || state.src.charCodeAt(pos) !== 41) {
-      state.pos = oldPos;
-      return false;
+      res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
+      if (pos < max3 && start !== pos && res.ok) {
+        title = res.str;
+        pos = res.pos;
+        for (; pos < max3; pos++) {
+          code2 = state.src.charCodeAt(pos);
+          if (!isSpace(code2) && code2 !== 10) break;
+        }
+      }
     }
-    pos++;
-  } else {
+    if (pos < max3 && state.src.charCodeAt(pos) === 41) {
+      pos++;
+      parseReference = false;
+    } else pos = labelEnd + 1;
+  }
+  if (parseReference) {
     if (typeof state.env.references === "undefined") return false;
     if (pos < max3 && state.src.charCodeAt(pos) === 91) {
-      start = pos + 1;
-      pos = state.md.helpers.parseLinkLabel(state, pos);
-      if (pos >= 0) label = state.src.slice(start, pos++);
-      else pos = labelEnd + 1;
-    } else pos = labelEnd + 1;
-    if (!label) label = state.src.slice(labelStart, labelEnd);
+      let end = pos + 1;
+      let escaped = false;
+      for (let length = 0; end < max3 && length <= 999; length++) {
+        code2 = state.src.charCodeAt(end);
+        if (!escaped && code2 === 91) break;
+        if (!escaped && code2 === 93) {
+          label = state.src.slice(pos + 1, end);
+          pos = end + 1;
+          break;
+        }
+        escaped = !escaped && code2 === 92;
+        end++;
+        if (code2 >= 55296 && code2 <= 56319 && end < max3) {
+          const low = state.src.charCodeAt(end);
+          if (low >= 56320 && low <= 57343) end++;
+        }
+      }
+    }
+    if (!label) {
+      if (labelEnd - labelStart > 1998) return false;
+      if (labelEnd - labelStart > 999) {
+        let length = 0;
+        for (let i2 = labelStart; i2 < labelEnd; i2++) {
+          if (++length > 999) return false;
+          if (state.src.codePointAt(i2) > 65535) i2++;
+        }
+      }
+      label = state.src.slice(labelStart, labelEnd);
+    }
     label = normalizeReference(label);
     ref = state.env.references[label];
     if (!ref) {
@@ -51300,14 +51421,30 @@ function image(state, silent) {
     }
   }
   if (!silent) {
-    content = state.src.slice(labelStart, labelEnd);
-    const tokens = [];
-    state.md.inline.parse(content, state.md, state.env, tokens);
     const token = state.push("image", "img", 0);
     const attrs = [["src", href], ["alt", ""]];
     token.attrs = attrs;
-    token.children = tokens;
-    token.content = content;
+    token.children = [];
+    token.content = state.src.slice(labelStart, labelEnd);
+    if (labelStart < labelEnd) {
+      const { tokens, tokens_meta, delimiters, _prev_delimiters, level, linkLevel } = state;
+      state.pos = labelStart;
+      state.posMax = labelEnd;
+      state.tokens = token.children;
+      state.tokens_meta = [];
+      state.delimiters = [];
+      state._prev_delimiters = [];
+      state.level = state.pendingLevel = 0;
+      state.linkLevel = 0;
+      state.md.inline.tokenize(state);
+      for (const rule of state.md.inline.ruler2.getRules("")) rule(state);
+      state.tokens = tokens;
+      state.tokens_meta = tokens_meta;
+      state.delimiters = delimiters;
+      state._prev_delimiters = _prev_delimiters;
+      state.level = state.pendingLevel = level;
+      state.linkLevel = linkLevel;
+    }
     if (title) attrs.push(["title", title]);
     if (label) {
       const meta3 = /* @__PURE__ */ Object.create(null);
@@ -51381,30 +51518,34 @@ function isLetter(ch) {
 }
 function scanSpecial(state, pos) {
   const src = state.src;
-  let start;
-  let terminator;
   if (src.startsWith("<!--", pos)) {
-    if (src.startsWith(">", pos + 4)) return pos + 5;
-    if (src.startsWith("->", pos + 4)) return pos + 6;
-    start = pos + 4;
-    terminator = "-->";
+    const start = pos + 4;
+    if (src.startsWith(">", start)) return start + 1;
+    if (src.startsWith("->", start)) return start + 2;
+    if (start > state.htmlCommentEnd) return -1;
+    const end = src.indexOf("-->", start);
+    if (end >= 0) return end + 3;
+    state.htmlCommentEnd = src.lastIndexOf("-->", start - 1);
   } else if (src.startsWith("<![CDATA[", pos)) {
-    start = pos + 9;
-    terminator = "]]>";
+    const start = pos + 9;
+    if (start > state.htmlCdataEnd) return -1;
+    const end = src.indexOf("]]>", start);
+    if (end >= 0) return end + 3;
+    state.htmlCdataEnd = src.lastIndexOf("]]>", start - 1);
   } else if (src.charCodeAt(pos + 1) === 63) {
-    start = pos + 2;
-    terminator = "?>";
+    const start = pos + 2;
+    if (start > state.htmlPiEnd) return -1;
+    const end = src.indexOf("?>", start);
+    if (end >= 0) return end + 2;
+    state.htmlPiEnd = src.lastIndexOf("?>", start - 1);
   } else if (isLetter(src.charCodeAt(pos + 2))) {
-    start = pos + 3;
-    terminator = ">";
-  } else return -1;
-  if (state.skipHtmlSpecial) return -1;
-  const end = src.indexOf(terminator, start);
-  if (end < 0) {
-    state.skipHtmlSpecial = true;
-    return -1;
+    const start = pos + 3;
+    if (start > state.htmlDeclarationEnd) return -1;
+    const end = src.indexOf(">", start);
+    if (end >= 0) return end + 1;
+    state.htmlDeclarationEnd = src.lastIndexOf(">", start - 1);
   }
-  return end + terminator.length;
+  return -1;
 }
 function html_inline(state, silent) {
   if (!state.md.options.html) return false;
@@ -55797,7 +55938,7 @@ function checkSymbolExistence(content, knownSymbols) {
   };
 }
 
-// node_modules/.pnpm/js-yaml@5.6.0/node_modules/js-yaml/dist/js-yaml.mjs
+// node_modules/.pnpm/js-yaml@5.6.1/node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
 function defineScalarTag(tagName, options) {
   return {
@@ -56290,7 +56431,11 @@ var timestampTag = defineScalarTag("tag:yaml.org,2002:timestamp", {
   implicitFirstChars: [..."0123456789"],
   resolve: resolveYamlTimestamp,
   checkPattern: checkYamlTimestamp,
-  identify: (object3) => object3 instanceof Date,
+  identify: (object3) => {
+    if (!(object3 instanceof Date)) return false;
+    const year = object3.getUTCFullYear();
+    return year >= 0 && year <= 9999;
+  },
   represent: (object3) => object3.toISOString()
 });
 var seqTag = defineSequenceTag("tag:yaml.org,2002:seq", {
@@ -57664,15 +57809,23 @@ function readDoubleQuotedScalar(state, nodeIndent, props) {
     }
     if (ch === 92) {
       simple = false;
+      const escapeStart = state.position;
       const escaped = state.input.charCodeAt(++state.position);
       if (isEol(escaped)) readFlowScalarBreak(state, nodeIndent);
       else if (isSimpleEscape(escaped)) state.position++;
       else {
         let hexLength = escapedHexLen(escaped);
+        let codePoint = 0;
         if (hexLength === 0) throwError(state, "unknown escape sequence");
         while (hexLength-- > 0) {
           state.position++;
-          if (fromHexCode(state.input.charCodeAt(state.position)) < 0) throwError(state, "expected hexadecimal character");
+          const digit = fromHexCode(state.input.charCodeAt(state.position));
+          if (digit < 0) throwError(state, "expected hexadecimal character");
+          codePoint = codePoint * 16 + digit;
+        }
+        if (codePoint > 1114111) {
+          state.position = escapeStart;
+          throwError(state, "expected a valid Unicode code point");
         }
         state.position++;
       }
@@ -110664,10 +110817,10 @@ export {
 /*! Bundled license information:
 
 markdown-it/dist/markdown-it.mjs:
-  (*! markdown-it 15.1.0 https://github.com/markdown-it/markdown-it @license MIT *)
+  (*! markdown-it 15.2.1 https://github.com/markdown-it/markdown-it @license MIT *)
 
 js-yaml/dist/js-yaml.mjs:
-  (*! js-yaml 5.6.0 https://github.com/nodeca/js-yaml @license MIT *)
+  (*! js-yaml 5.6.1 https://github.com/nodeca/js-yaml @license MIT *)
 
 decimal.js/decimal.mjs:
   (*!
